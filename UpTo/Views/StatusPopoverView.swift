@@ -3,11 +3,13 @@ import SwiftUI
 enum PopoverTab: String, CaseIterable {
     case services = "Services"
     case servers = "Servers"
+    case usage = "Usage"
 }
 
 struct StatusPopoverView: View {
     @Bindable var monitor: StatusMonitor
     var serverMonitor: ServerMonitor
+    var usageMonitor: UsageMonitor
     @State private var showingAddForm = false
     @State private var refreshAngle: Double = 0
     @State private var selectedTab: PopoverTab = .services
@@ -23,6 +25,8 @@ struct StatusPopoverView: View {
                 serviceContent
             case .servers:
                 ServerListView(monitor: serverMonitor)
+            case .usage:
+                UsageListView(monitor: usageMonitor)
             }
 
             Divider().opacity(0.04).padding(.horizontal, 14)
@@ -50,16 +54,23 @@ struct StatusPopoverView: View {
                     Text(relativeTime(lastChecked))
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
+                } else if selectedTab == .usage, let lastUpdated = usageMonitor.agents.first?.lastUpdated {
+                    Text("Data from \(relativeTime(lastUpdated))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
                 }
 
                 HeaderButton {
                     withAnimation(.linear(duration: 0.5)) {
                         refreshAngle += 360
                     }
-                    if selectedTab == .services {
+                    switch selectedTab {
+                    case .services:
                         monitor.refresh()
-                    } else {
+                    case .servers:
                         Task { await serverMonitor.refresh() }
+                    case .usage:
+                        Task { await usageMonitor.refresh() }
                     }
                 } label: {
                     RefreshIcon()
@@ -158,7 +169,8 @@ struct StatusPopoverView: View {
 
     private var footer: some View {
         ZStack {
-            if selectedTab == .services {
+            switch selectedTab {
+            case .services:
                 // Add Service button
                 HStack(spacing: 5) {
                     Image(systemName: "plus")
@@ -180,10 +192,18 @@ struct StatusPopoverView: View {
                 AddServiceView(monitor: monitor, isShowing: $showingAddForm)
                     .opacity(showingAddForm ? 1 : 0)
                     .allowsHitTesting(showingAddForm)
-            } else {
-                // Server count
+
+            case .servers:
                 HStack(spacing: 5) {
                     Text(serverCountText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+
+            case .usage:
+                HStack(spacing: 5) {
+                    Text(usageFooterText)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -194,6 +214,20 @@ struct StatusPopoverView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .animation(.easeOut(duration: 0.2), value: showingAddForm)
+    }
+
+    private var usageFooterText: String {
+        guard let agent = usageMonitor.agents.first else {
+            return "No agents"
+        }
+        var parts: [String] = []
+        if let sessions = agent.sessionCount {
+            parts.append("\(sessions) sessions")
+        }
+        if let lastUpdated = agent.lastUpdated {
+            parts.append("Data from \(relativeTime(lastUpdated))")
+        }
+        return parts.isEmpty ? "1 agent" : parts.joined(separator: " · ")
     }
 
     private var serverCountText: String {
