@@ -11,7 +11,9 @@ final class ClaudeCodeUsageProvider: UsageProvider {
     }()
 
     private let cachePath: String = {
-        FileManager.default.homeDirectoryForCurrentUser.path + "/.claude/upto-usage-cache.json"
+        let dir = FileManager.default.homeDirectoryForCurrentUser.path + "/.upto/cache"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        return dir + "/claude-code.json"
     }()
 
     private var fileCache: [String: (TimeInterval, [(String, Int64, Int64)])] = [:]
