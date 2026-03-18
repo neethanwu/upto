@@ -14,7 +14,8 @@ struct UsageListView: View {
                         UsageRowView(
                             usage: agent,
                             selectedRange: selectedRange,
-                            isLoading: monitor.isLoading
+                            isLoading: monitor.isLoading,
+                            parseProgress: monitor.parseProgress
                         )
                     }
                 }

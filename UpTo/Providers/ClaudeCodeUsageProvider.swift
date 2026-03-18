@@ -1,8 +1,7 @@
 import Foundation
 
 /// Parses Claude Code session JSONL files for token usage data.
-/// Uses fast string scanning (no JSON parsing) with file-level caching.
-/// Thread-safe via NSLock.
+/// Uses persistent disk cache + progressive newest-first parsing.
 final class ClaudeCodeUsageProvider: UsageProvider {
     let agentName = "Claude Code"
     let agentIcon = "terminal"
@@ -11,39 +10,103 @@ final class ClaudeCodeUsageProvider: UsageProvider {
         FileManager.default.homeDirectoryForCurrentUser.path + "/.claude"
     }()
 
-    private var fileCache: [String: (Date, [(String, Int64, Int64)])] = [:]
+    private let cachePath: String = {
+        FileManager.default.homeDirectoryForCurrentUser.path + "/.claude/upto-usage-cache.json"
+    }()
+
+    private var fileCache: [String: (TimeInterval, [(String, Int64, Int64)])] = [:]
     private let cacheLock = NSLock()
     private let tzOffsetSeconds: Int = TimeZone.current.secondsFromGMT()
+    private var diskCacheLoaded = false
 
-    func fetchQuickUsage() -> AgentUsage? { nil }
+    // MARK: - Public API
 
-    /// Parse session files modified within the last `recentDays`.
-    /// If recentDays is nil, parses all files.
-    func fetchUsage(recentDays: Int?) async -> AgentUsage? {
-        let dailyData = parseSessions(recentDays: recentDays)
+    /// Instant load from disk cache. Returns nil if no cache exists.
+    func fetchQuickUsage() -> AgentUsage? {
+        if !diskCacheLoaded {
+            loadDiskCache()
+            diskCacheLoaded = true
+        }
 
-        guard !dailyData.isEmpty else { return nil }
+        cacheLock.lock()
+        let snapshot = fileCache
+        cacheLock.unlock()
 
-        let totalInput = dailyData.reduce(0) { $0 + $1.inputTokens }
-        let totalOutput = dailyData.reduce(0) { $0 + $1.outputTokens }
-        let sessionCount = readSessionCount()
-
-        return AgentUsage(
-            id: "claude-code",
-            agentName: agentName,
-            agentIcon: agentIcon,
-            totalTokens: totalInput + totalOutput,
-            inputTokens: totalInput,
-            outputTokens: totalOutput,
-            dailyTokens: dailyData,
-            sessionCount: sessionCount,
-            lastUpdated: Date()
-        )
+        guard !snapshot.isEmpty else { return nil }
+        return aggregateToUsage(from: snapshot)
     }
 
-    // MARK: - Session Parsing
+    /// Full incremental parse. Only re-parses changed files.
+    func fetchUsage(recentDays: Int?) async -> AgentUsage? {
+        if !diskCacheLoaded {
+            loadDiskCache()
+            diskCacheLoaded = true
+        }
 
-    private func parseSessions(recentDays: Int?) -> [DailyTokens] {
+        parseSessions()
+        saveDiskCache()
+
+        cacheLock.lock()
+        let snapshot = fileCache
+        cacheLock.unlock()
+
+        guard !snapshot.isEmpty else { return nil }
+        return aggregateToUsage(from: snapshot)
+    }
+
+    /// Progressive parse: parses newest files first, calls onProgress after each batch.
+    /// Progress is (AgentUsage, fractionComplete 0.0-1.0).
+    func fetchProgressively(batchSize: Int = 5, onProgress: @escaping (AgentUsage, Double) -> Void) {
+        if !diskCacheLoaded {
+            loadDiskCache()
+            diskCacheLoaded = true
+        }
+
+        let filesToParse = collectChangedFiles()
+
+        guard !filesToParse.isEmpty else {
+            cacheLock.lock()
+            let snapshot = fileCache
+            cacheLock.unlock()
+            if !snapshot.isEmpty {
+                onProgress(aggregateToUsage(from: snapshot), 1.0)
+            }
+            return
+        }
+
+        let sorted = filesToParse.sorted { $0.modTime > $1.modTime }
+        let total = sorted.count
+
+        for batchStart in stride(from: 0, to: total, by: batchSize) {
+            let batchEnd = min(batchStart + batchSize, total)
+            let batch = sorted[batchStart..<batchEnd]
+
+            for file in batch {
+                let entries = parseSessionFileFast(file.path)
+                cacheLock.lock()
+                fileCache[file.path] = (file.modTime, entries)
+                cacheLock.unlock()
+            }
+
+            let fraction = Double(batchEnd) / Double(total)
+
+            cacheLock.lock()
+            let snapshot = fileCache
+            cacheLock.unlock()
+            onProgress(aggregateToUsage(from: snapshot), fraction)
+        }
+
+        saveDiskCache()
+    }
+
+    // MARK: - File Collection
+
+    private struct FileInfo {
+        let path: String
+        let modTime: TimeInterval
+    }
+
+    private func collectChangedFiles() -> [FileInfo] {
         let projectsDir = claudeDir + "/projects"
         let fm = FileManager.default
 
@@ -51,15 +114,11 @@ final class ClaudeCodeUsageProvider: UsageProvider {
             return []
         }
 
-        let modCutoff: Date?
-        if let days = recentDays {
-            modCutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date())
-        } else {
-            modCutoff = nil
-        }
+        cacheLock.lock()
+        let currentCache = fileCache
+        cacheLock.unlock()
 
-        // Collect eligible files
-        var allFiles: [(path: String, modDate: Date)] = []
+        var changed: [FileInfo] = []
         for project in projectDirs {
             let projectPath = projectsDir + "/" + project
             var isDir: ObjCBool = false
@@ -74,40 +133,37 @@ final class ClaudeCodeUsageProvider: UsageProvider {
                 let filePath = projectPath + "/" + file
                 if let attrs = try? fm.attributesOfItem(atPath: filePath),
                    let modDate = attrs[.modificationDate] as? Date {
-                    if let cutoff = modCutoff, modDate < cutoff { continue }
-                    allFiles.append((filePath, modDate))
+                    let modTime = modDate.timeIntervalSince1970
+                    if let cached = currentCache[filePath], cached.0 >= modTime {
+                        continue // Already cached and not modified
+                    }
+                    changed.append(FileInfo(path: filePath, modTime: modTime))
                 }
             }
         }
 
-        // Parse only new/modified files
-        var newEntries: [(String, Date, [(String, Int64, Int64)])] = []
+        return changed
+    }
 
-        cacheLock.lock()
-        let currentCache = fileCache
-        cacheLock.unlock()
+    // MARK: - Non-progressive parse (for poll refresh)
 
-        for (path, modDate) in allFiles {
-            if let cached = currentCache[path], cached.0 >= modDate {
-                continue
-            }
-            let entries = parseSessionFileFast(path)
-            newEntries.append((path, modDate, entries))
+    private func parseSessions() {
+        let changed = collectChangedFiles()
+
+        for file in changed {
+            let entries = parseSessionFileFast(file.path)
+            cacheLock.lock()
+            fileCache[file.path] = (file.modTime, entries)
+            cacheLock.unlock()
         }
+    }
 
-        // Update cache
-        cacheLock.lock()
-        for (path, modDate, entries) in newEntries {
-            fileCache[path] = (modDate, entries)
-        }
-        let eligiblePaths = Set(allFiles.map(\.path))
-        let snapshot = fileCache.filter { eligiblePaths.contains($0.key) }
-        cacheLock.unlock()
+    // MARK: - Aggregation
 
-        // Aggregate
+    private func aggregateToUsage(from cache: [String: (TimeInterval, [(String, Int64, Int64)])]) -> AgentUsage {
         var dailyInput: [String: Int64] = [:]
         var dailyOutput: [String: Int64] = [:]
-        for (_, (_, entries)) in snapshot {
+        for (_, (_, entries)) in cache {
             for (date, input, output) in entries {
                 dailyInput[date, default: 0] += input
                 dailyOutput[date, default: 0] += output
@@ -115,12 +171,77 @@ final class ClaudeCodeUsageProvider: UsageProvider {
         }
 
         let allDates = Set(dailyInput.keys).union(dailyOutput.keys).sorted()
-        return allDates.map { date in
+        let dailyTokens = allDates.map { date in
             DailyTokens(
                 date: date,
                 inputTokens: dailyInput[date] ?? 0,
                 outputTokens: dailyOutput[date] ?? 0
             )
+        }
+
+        let totalInput = dailyTokens.reduce(0) { $0 + $1.inputTokens }
+        let totalOutput = dailyTokens.reduce(0) { $0 + $1.outputTokens }
+
+        return AgentUsage(
+            id: "claude-code",
+            agentName: agentName,
+            agentIcon: agentIcon,
+            totalTokens: totalInput + totalOutput,
+            inputTokens: totalInput,
+            outputTokens: totalOutput,
+            dailyTokens: dailyTokens,
+            sessionCount: readSessionCount(),
+            lastUpdated: Date()
+        )
+    }
+
+    // MARK: - Disk Cache
+
+    private func loadDiskCache() {
+        guard let data = FileManager.default.contents(atPath: cachePath),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = json["version"] as? Int, version == 1,
+              let files = json["files"] as? [String: [String: Any]] else {
+            return
+        }
+
+        cacheLock.lock()
+        for (path, info) in files {
+            guard let modDate = info["modDate"] as? TimeInterval,
+                  let entries = info["entries"] as? [[Any]] else {
+                continue
+            }
+            var parsed: [(String, Int64, Int64)] = []
+            for entry in entries {
+                guard entry.count == 3,
+                      let date = entry[0] as? String,
+                      let input = (entry[1] as? NSNumber)?.int64Value,
+                      let output = (entry[2] as? NSNumber)?.int64Value else {
+                    continue
+                }
+                parsed.append((date, input, output))
+            }
+            fileCache[path] = (modDate, parsed)
+        }
+        cacheLock.unlock()
+    }
+
+    private func saveDiskCache() {
+        cacheLock.lock()
+        let snapshot = fileCache
+        cacheLock.unlock()
+
+        var files: [String: Any] = [:]
+        for (path, (modDate, entries)) in snapshot {
+            files[path] = [
+                "modDate": modDate,
+                "entries": entries.map { [$0.0, $0.1, $0.2] as [Any] }
+            ] as [String: Any]
+        }
+
+        let json: [String: Any] = ["version": 1, "files": files]
+        if let data = try? JSONSerialization.data(withJSONObject: json) {
+            FileManager.default.createFile(atPath: cachePath, contents: data)
         }
     }
 
@@ -138,16 +259,11 @@ final class ClaudeCodeUsageProvider: UsageProvider {
             guard line.contains("\"type\":\"assistant\"") || line.contains("\"type\": \"assistant\"") else {
                 continue
             }
-
             guard let date = extractLocalDate(from: line) else { continue }
-
             let input = extractNumber(from: line, key: "\"input_tokens\":")
-                ?? extractNumber(from: line, key: "\"input_tokens\": ")
-                ?? 0
+                ?? extractNumber(from: line, key: "\"input_tokens\": ") ?? 0
             let output = extractNumber(from: line, key: "\"output_tokens\":")
-                ?? extractNumber(from: line, key: "\"output_tokens\": ")
-                ?? 0
-
+                ?? extractNumber(from: line, key: "\"output_tokens\": ") ?? 0
             results.append((date, input, output))
         }
 
@@ -170,18 +286,10 @@ final class ClaudeCodeUsageProvider: UsageProvider {
 
     private func extractLocalDate(from line: Substring) -> String? {
         guard let start = line.range(of: "\"timestamp\":\"")?.upperBound
-                ?? line.range(of: "\"timestamp\": \"")?.upperBound else {
-            return nil
-        }
-        guard let dateEnd = line.index(start, offsetBy: 13, limitedBy: line.endIndex) else {
-            return nil
-        }
-
+                ?? line.range(of: "\"timestamp\": \"")?.upperBound else { return nil }
+        guard let dateEnd = line.index(start, offsetBy: 13, limitedBy: line.endIndex) else { return nil }
         let stamp = line[start..<dateEnd]
-        guard stamp.count == 13,
-              stamp[stamp.index(stamp.startIndex, offsetBy: 10)] == "T" else {
-            return nil
-        }
+        guard stamp.count == 13, stamp[stamp.index(stamp.startIndex, offsetBy: 10)] == "T" else { return nil }
 
         let yearStr = stamp[stamp.startIndex..<stamp.index(stamp.startIndex, offsetBy: 4)]
         let monthStr = stamp[stamp.index(stamp.startIndex, offsetBy: 5)..<stamp.index(stamp.startIndex, offsetBy: 7)]
@@ -189,9 +297,7 @@ final class ClaudeCodeUsageProvider: UsageProvider {
         let hourStr = stamp[stamp.index(stamp.startIndex, offsetBy: 11)..<stamp.index(stamp.startIndex, offsetBy: 13)]
 
         guard var year = Int(yearStr), var month = Int(monthStr),
-              var day = Int(dayStr), let hour = Int(hourStr) else {
-            return nil
-        }
+              var day = Int(dayStr), let hour = Int(hourStr) else { return nil }
 
         let localHour = hour + tzOffsetSeconds / 3600
         if localHour < 0 {
@@ -202,7 +308,6 @@ final class ClaudeCodeUsageProvider: UsageProvider {
             let maxDay = daysInMonth(month, year: year)
             if day > maxDay { day = 1; month += 1; if month > 12 { month = 1; year += 1 } }
         }
-
         return String(format: "%04d-%02d-%02d", year, month, day)
     }
 
@@ -215,14 +320,10 @@ final class ClaudeCodeUsageProvider: UsageProvider {
         }
     }
 
-    // MARK: - Metadata
-
     private func readSessionCount() -> Int? {
         let statsPath = claudeDir + "/stats-cache.json"
         guard let data = FileManager.default.contents(atPath: statsPath),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return json["totalSessions"] as? Int
     }
 }

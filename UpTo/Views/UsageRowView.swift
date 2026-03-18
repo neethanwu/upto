@@ -4,6 +4,7 @@ struct UsageRowView: View {
     let usage: AgentUsage
     let selectedRange: UsageRange
     var isLoading: Bool = false
+    var parseProgress: Double = 1.0
 
     @State private var isExpanded = false
     @State private var isHovering = false
@@ -47,9 +48,20 @@ struct UsageRowView: View {
                     }
                 }
 
+            // Progress bar — thin line under the header row
+            if parseProgress < 1.0 {
+                GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.accentBlue(colorScheme).opacity(0.5))
+                        .frame(width: geo.size.width * parseProgress, height: 2)
+                }
+                .frame(height: 2)
+                .padding(.top, 6)
+            }
+
             if isExpanded {
                 expandedDetail
-                    .padding(.top, 8)
+                    .padding(.top, parseProgress < 1.0 ? 4 : 8)
             }
         }
         .padding(.vertical, 10)
