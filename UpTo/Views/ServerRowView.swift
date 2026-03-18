@@ -4,10 +4,12 @@ struct ServerRowView: View {
     let server: DevServer
     let onOpen: () -> Void
     let onKill: () -> Void
+    var staggerIndex: Int = 0
 
     @State private var isHovering = false
     @State private var isPulsing = false
     @State private var isKilling = false
+    @State private var appeared = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var statusGreen: Color { .statusGreen(colorScheme) }
@@ -28,7 +30,6 @@ struct ServerRowView: View {
                         .easeInOut(duration: 1.5).repeatForever(autoreverses: true),
                         value: isPulsing
                     )
-                    .onAppear { isPulsing = true }
 
                 Text(":\(String(server.port))")
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
@@ -37,7 +38,7 @@ struct ServerRowView: View {
             .frame(width: 68, alignment: .leading)
 
             // Info column
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(server.displayName)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
@@ -46,7 +47,7 @@ struct ServerRowView: View {
                 if let branch = server.gitBranch {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 9, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
 
                         Text(branch)
                             .font(.system(size: 10, design: .monospaced))
@@ -63,12 +64,16 @@ struct ServerRowView: View {
                 Text(TimeFormatter.format(server.uptime))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
+                    .contentTransition(.numericText())
+                    .animation(.easeOut(duration: 0.3), value: Int(server.uptime / 60))
                     .opacity(isHovering ? 0 : 1)
 
                 HStack(spacing: 3) {
                     ServerActionButton(label: "Kill", style: .kill) {
-                        isKilling = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            isKilling = true
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                             onKill()
                         }
                     }
@@ -80,13 +85,20 @@ struct ServerRowView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
-        .opacity(isKilling ? 0.3 : 1.0)
-        .scaleEffect(isKilling ? 0.98 : 1.0)
+        // Kill: slide left + fade out
+        .opacity(isKilling ? 0 : 1.0)
+        .offset(x: isKilling ? -20 : 0)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: isHovering)
-        .animation(.easeOut(duration: 0.2), value: isKilling)
-        .onHover { hovering in
-            isHovering = hovering
+        .onHover { isHovering = $0 }
+        // Staggered entrance
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : 4)
+        .onAppear {
+            isPulsing = true
+            withAnimation(.easeOut(duration: 0.3).delay(Double(staggerIndex) * 0.05)) {
+                appeared = true
+            }
         }
     }
 }
@@ -116,7 +128,7 @@ private struct ServerActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 11, weight: style == .open ? .medium : .regular))
+                .font(.system(size: 11))
                 .foregroundStyle(isHovering ? hoverColor : .secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)

@@ -5,11 +5,11 @@ struct ServerListView: View {
 
     var body: some View {
         if monitor.servers.isEmpty {
-            emptyState
+            EmptyStateView(title: "No servers running", subtitle: "Start a dev server to see it here")
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(monitor.servers) { server in
+                    ForEach(Array(monitor.servers.enumerated()), id: \.element.id) { index, server in
                         ServerRowView(
                             server: server,
                             onOpen: { monitor.openInBrowser(server: server) },
@@ -17,16 +17,18 @@ struct ServerListView: View {
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     monitor.kill(server: server)
                                 }
-                            }
+                            },
+                            staggerIndex: index
                         )
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .move(edge: .top)),
+                            removal: .opacity
+                        ))
                     }
                 }
+                .animation(.easeOut(duration: 0.25), value: monitor.servers.count)
             }
             .frame(maxHeight: 380)
         }
-    }
-
-    private var emptyState: EmptyStateView {
-        EmptyStateView(title: "No servers running", subtitle: "Start a dev server to see it here")
     }
 }

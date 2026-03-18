@@ -20,7 +20,7 @@ struct StatusPopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             tabBar
-            Divider().opacity(0.04).padding(.horizontal, 14)
+            Divider().opacity(0.06).padding(.horizontal, 14)
 
             switch selectedTab {
             case .services:
@@ -31,7 +31,7 @@ struct StatusPopoverView: View {
                 UsageListView(monitor: usageMonitor, selectedRange: $selectedRange)
             }
 
-            Divider().opacity(0.04).padding(.horizontal, 14)
+            Divider().opacity(0.06).padding(.horizontal, 14)
             footer
         }
         .frame(width: 320)
@@ -125,7 +125,7 @@ struct StatusPopoverView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.bottom, 4)
+        .padding(.bottom, 6)
     }
 
     // MARK: - Service Content
@@ -138,11 +138,11 @@ struct StatusPopoverView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(monitor.services.enumerated()), id: \.element.id) { index, service in
-                        ServiceRowView(service: service) {
+                        ServiceRowView(service: service, onDelete: {
                             withAnimation(.easeOut(duration: 0.2)) {
                                 monitor.removeService(at: IndexSet(integer: index))
                             }
-                        }
+                        }, staggerIndex: index)
                     }
                 }
             }
@@ -165,7 +165,7 @@ struct StatusPopoverView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
                     Text("Add Service")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                     Spacer()
                 }
                 .foregroundStyle(.secondary)
@@ -185,7 +185,7 @@ struct StatusPopoverView: View {
             case .servers:
                 HStack(spacing: 5) {
                     Text(serverCountText)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
