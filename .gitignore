@@ -19,6 +19,9 @@ Package.resolved
 # Secrets
 .env
 
+# AI config
+CLAUDE.md
+
 # Build outputs
 UpTo.app/
 *.dmg

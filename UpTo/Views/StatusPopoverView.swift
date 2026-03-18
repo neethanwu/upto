@@ -13,6 +13,8 @@ struct StatusPopoverView: View {
     @State private var showingAddForm = false
     @State private var refreshAngle: Double = 0
     @State private var selectedTab: PopoverTab = .services
+    @State private var selectedRange: UsageRange = .days(1)
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +28,7 @@ struct StatusPopoverView: View {
             case .servers:
                 ServerListView(monitor: serverMonitor)
             case .usage:
-                UsageListView(monitor: usageMonitor)
+                UsageListView(monitor: usageMonitor, selectedRange: $selectedRange)
             }
 
             Divider().opacity(0.04).padding(.horizontal, 14)
@@ -52,10 +54,6 @@ struct StatusPopoverView: View {
             HStack(spacing: 4) {
                 if selectedTab == .services, let lastChecked = monitor.lastRefreshTime {
                     Text(relativeTime(lastChecked))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                } else if selectedTab == .usage, let lastUpdated = usageMonitor.agents.first?.lastUpdated {
-                    Text("Data from \(relativeTime(lastUpdated))")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 }
@@ -112,7 +110,7 @@ struct StatusPopoverView: View {
                                     .foregroundStyle(.white)
                                     .frame(width: 16, height: 16)
                                     .background(
-                                        Circle().fill(Color(red: 0x0A/255, green: 0x84/255, blue: 0xFF/255))
+                                        Circle().fill(Color.accentBlue(colorScheme))
                                     )
                             }
                         }
@@ -152,17 +150,8 @@ struct StatusPopoverView: View {
         }
     }
 
-    private func emptyState(title: String, subtitle: String) -> some View {
-        VStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text(subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+    private func emptyState(title: String, subtitle: String) -> EmptyStateView {
+        EmptyStateView(title: title, subtitle: subtitle)
     }
 
     // MARK: - Footer (adapts per tab)
@@ -202,12 +191,7 @@ struct StatusPopoverView: View {
                 }
 
             case .usage:
-                HStack(spacing: 5) {
-                    Text(usageFooterText)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
+                usageFooter
             }
         }
         .frame(height: 32)
@@ -216,18 +200,35 @@ struct StatusPopoverView: View {
         .animation(.easeOut(duration: 0.2), value: showingAddForm)
     }
 
-    private var usageFooterText: String {
-        guard let agent = usageMonitor.agents.first else {
-            return "No agents"
+    private var usageFooter: some View {
+        HStack(spacing: 0) {
+            ForEach(UsageRange.options, id: \.self) { range in
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        selectedRange = range
+                    }
+                } label: {
+                    Text(range.label)
+                        .font(.system(size: 11, weight: selectedRange == range ? .semibold : .regular))
+                        .foregroundStyle(selectedRange == range ? .primary : .tertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            selectedRange == range
+                                ? Color.primary.opacity(colorScheme == .dark ? 0.1 : 0.07)
+                                : .clear,
+                            in: RoundedRectangle(cornerRadius: 5)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        var parts: [String] = []
-        if let sessions = agent.sessionCount {
-            parts.append("\(sessions) sessions")
-        }
-        if let lastUpdated = agent.lastUpdated {
-            parts.append("Data from \(relativeTime(lastUpdated))")
-        }
-        return parts.isEmpty ? "1 agent" : parts.joined(separator: " · ")
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.03))
+        )
     }
 
     private var serverCountText: String {
@@ -243,7 +244,14 @@ struct StatusPopoverView: View {
         let seconds = Int(-date.timeIntervalSinceNow)
         if seconds < 60 { return "<1m ago" }
         if seconds < 3600 { return "\(seconds / 60)m ago" }
-        return "\(seconds / 3600)h ago"
+        let hours = seconds / 3600
+        if hours < 24 { return "\(hours)h ago" }
+        let days = hours / 24
+        if days == 1 { return "yesterday" }
+        if days < 30 { return "\(days)d ago" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return formatter.string(from: date)
     }
 }
 

@@ -10,18 +10,10 @@ struct ServerRowView: View {
     @State private var isKilling = false
     @Environment(\.colorScheme) private var colorScheme
 
-    private var statusGreen: Color {
-        colorScheme == .dark
-            ? Color(red: 0x30/255, green: 0xD1/255, blue: 0x58/255)
-            : Color(red: 0x2D/255, green: 0xB8/255, blue: 0x4D/255)
-    }
+    private var statusGreen: Color { .statusGreen(colorScheme) }
 
     private var pulseMinOpacity: Double {
         colorScheme == .dark ? 0.3 : 0.5
-    }
-
-    private var hoverBgOpacity: Double {
-        colorScheme == .dark ? 0.06 : 0.05
     }
 
     var body: some View {
@@ -87,7 +79,7 @@ struct ServerRowView: View {
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
-        .background(isHovering ? Color.primary.opacity(hoverBgOpacity) : .clear)
+        .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
         .opacity(isKilling ? 0.3 : 1.0)
         .scaleEffect(isKilling ? 0.98 : 1.0)
         .contentShape(Rectangle())
@@ -115,9 +107,7 @@ private struct ServerActionButton: View {
     private var hoverColor: Color {
         switch style {
         case .kill:
-            return colorScheme == .dark
-                ? Color(red: 1, green: 0x45/255, blue: 0x3A/255)
-                : Color(red: 1, green: 0x3B/255, blue: 0x30/255)
+            return .destructiveRed(colorScheme)
         case .open:
             return .accentColor
         }

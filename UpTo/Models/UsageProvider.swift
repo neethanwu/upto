@@ -1,7 +1,8 @@
 import Foundation
 
-protocol UsageProvider {
+protocol UsageProvider: AnyObject {
     var agentName: String { get }
     var agentIcon: String { get }
-    func fetchUsage() async -> AgentUsage?
+    func fetchQuickUsage() -> AgentUsage?
+    func fetchUsage(recentDays: Int?) async -> AgentUsage?
 }

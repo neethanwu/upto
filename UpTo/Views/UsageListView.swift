@@ -2,32 +2,24 @@ import SwiftUI
 
 struct UsageListView: View {
     var monitor: UsageMonitor
+    @Binding var selectedRange: UsageRange
 
     var body: some View {
-        if monitor.agents.isEmpty {
-            emptyState
+        if monitor.agents.isEmpty && !monitor.isLoading {
+            EmptyStateView(title: "No usage data", subtitle: "Install an AI agent to start tracking")
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(monitor.agents) { agent in
-                        UsageRowView(usage: agent)
+                        UsageRowView(
+                            usage: agent,
+                            selectedRange: selectedRange,
+                            isLoading: monitor.isLoading
+                        )
                     }
                 }
             }
             .frame(maxHeight: 380)
         }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 4) {
-            Text("No usage data")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text("Install an AI agent to start tracking")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
     }
 }

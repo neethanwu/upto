@@ -8,9 +8,6 @@ struct ServiceRowView: View {
     @State private var isHovering = false
     @State private var isPulsing = false
 
-    private var hoverBgOpacity: Double {
-        colorScheme == .dark ? 0.06 : 0.05
-    }
 
     private var statusColor: Color {
         switch service.overallStatus {
@@ -72,7 +69,7 @@ struct ServiceRowView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(
-            isHovering ? Color.primary.opacity(hoverBgOpacity) : .clear
+            isHovering ? Color.hoverBackground(colorScheme) : .clear
         )
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.15), value: isHovering)
@@ -104,9 +101,7 @@ private struct RowActionButton: View {
         case .open:
             return .accentColor
         case .delete:
-            return colorScheme == .dark
-                ? Color(red: 1, green: 0x45/255, blue: 0x3A/255)
-                : Color(red: 1, green: 0x3B/255, blue: 0x30/255)
+            return .destructiveRed(colorScheme)
         }
     }
 

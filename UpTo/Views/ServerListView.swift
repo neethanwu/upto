@@ -26,16 +26,7 @@ struct ServerListView: View {
         }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 4) {
-            Text("No servers running")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text("Start a dev server to see it here")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+    private var emptyState: EmptyStateView {
+        EmptyStateView(title: "No servers running", subtitle: "Start a dev server to see it here")
     }
 }
