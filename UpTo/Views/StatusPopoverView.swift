@@ -252,6 +252,12 @@ struct StatusPopoverView: View {
         }
     }
 
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d"
+        return f
+    }()
+
     private func relativeTime(_ date: Date) -> String {
         let seconds = Int(-date.timeIntervalSinceNow)
         if seconds < 60 { return "<1m ago" }
@@ -261,9 +267,7 @@ struct StatusPopoverView: View {
         let days = hours / 24
         if days == 1 { return "yesterday" }
         if days < 30 { return "\(days)d ago" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d"
-        return formatter.string(from: date)
+        return Self.shortDateFormatter.string(from: date)
     }
 }
 

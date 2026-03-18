@@ -67,10 +67,14 @@ struct AgentUsage: Identifiable {
     private func cutoffDate(daysBack: Int) -> String {
         let calendar = Calendar.current
         let cutoff = calendar.date(byAdding: .day, value: -daysBack, to: calendar.startOfDay(for: Date()))!
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: cutoff)
+        return Self.dateFormatter.string(from: cutoff)
     }
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 }
 
 enum UsageRange: Hashable {

@@ -5,15 +5,13 @@ struct ServerRowView: View {
     let onOpen: () -> Void
     let onKill: () -> Void
     var staggerIndex: Int = 0
+    var now: Date = Date()
 
     @State private var isHovering = false
     @State private var isPulsing = false
     @State private var isKilling = false
     @State private var appeared = false
-    @State private var now = Date()
     @Environment(\.colorScheme) private var colorScheme
-
-    private let uptimeTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var statusGreen: Color { .statusGreen(colorScheme) }
 
@@ -70,7 +68,6 @@ struct ServerRowView: View {
                     .contentTransition(.numericText())
                     .animation(.easeOut(duration: 0.2), value: Int(now.timeIntervalSince(server.startTime)))
                     .opacity(isHovering ? 0 : 1)
-                    .onReceive(uptimeTimer) { now = $0 }
 
                 HStack(spacing: 3) {
                     ServerActionButton(label: "Kill", style: .kill) {

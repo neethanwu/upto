@@ -37,12 +37,14 @@ enum ProcessResolver {
         let dateString = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dateString.isEmpty else { return nil }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        // ps lstart format: "Mon Jan  6 14:23:45 2025"
-        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-
         let normalized = dateString.replacingOccurrences(of: "  ", with: " ")
-        return formatter.date(from: normalized)
+        return Self.psDateFormatter.date(from: normalized)
     }
+
+    private static let psDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return f
+    }()
 }
