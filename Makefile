@@ -5,7 +5,7 @@ SIGN_IDENTITY ?= -
 
 -include .env
 
-.PHONY: build bundle sign notarize-app dmg release run clean
+.PHONY: build bundle sign notarize-app dmg notarize-dmg release run clean
 
 # ── Build ──────────────────────────────────────────────
 
@@ -62,10 +62,21 @@ dmg: notarize-app
 	codesign --force --sign "$(SIGN_IDENTITY)" $(APP_NAME).dmg
 	@echo "Created: $(APP_NAME).dmg"
 
-# ── Release (full chain) ──────────────────────────────
-#    build → bundle → sign → notarize .app → dmg
+# ── Notarize DMG ──────────────────────────────────────
+#    Submit DMG to Apple → staple ticket onto DMG
+#    Without this, users get a Gatekeeper warning on download.
 
-release: build bundle sign notarize-app dmg
+notarize-dmg: dmg
+	xcrun notarytool submit $(APP_NAME).dmg \
+		--keychain-profile "hallidai-notarize" \
+		--wait
+	xcrun stapler staple $(APP_NAME).dmg
+	@echo "Notarized: $(APP_NAME).dmg"
+
+# ── Release (full chain) ──────────────────────────────
+#    build → bundle → sign → notarize .app → dmg → notarize dmg
+
+release: build bundle sign notarize-app dmg notarize-dmg
 
 # ── Dev ────────────────────────────────────────────────
 
