@@ -22,14 +22,26 @@ struct StatusPopoverView: View {
             tabBar
             Divider().opacity(0.06).padding(.horizontal, 14)
 
-            switch selectedTab {
-            case .services:
-                serviceContent
-            case .servers:
-                ServerListView(monitor: serverMonitor)
-            case .usage:
-                UsageListView(monitor: usageMonitor, selectedRange: $selectedRange)
+            ZStack {
+                switch selectedTab {
+                case .services:
+                    serviceContent
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .offset(x: -8)),
+                            removal: .opacity.combined(with: .offset(x: 8))
+                        ))
+                case .servers:
+                    ServerListView(monitor: serverMonitor)
+                        .transition(.opacity)
+                case .usage:
+                    UsageListView(monitor: usageMonitor, selectedRange: $selectedRange)
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .offset(x: 8)),
+                            removal: .opacity.combined(with: .offset(x: -8))
+                        ))
+                }
             }
+            .animation(.easeOut(duration: 0.2), value: selectedTab)
 
             Divider().opacity(0.06).padding(.horizontal, 14)
             footer

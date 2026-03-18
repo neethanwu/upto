@@ -200,6 +200,7 @@ struct UsageChartView: View {
     let inputColor: Color
     let outputColor: Color
     @State private var hoverIndex: Int? = nil
+    @State private var drawProgress: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     private let totalFixedHeight: CGFloat = 120
@@ -270,10 +271,16 @@ struct UsageChartView: View {
 
     private var multiDayView: some View {
         VStack(spacing: 6) {
-            // Chart
+            // Chart with draw-in animation
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in
                     drawChart(context: context, size: size)
+                }
+                .mask(alignment: .leading) {
+                    GeometryReader { geo in
+                        Rectangle()
+                            .frame(width: geo.size.width * drawProgress)
+                    }
                 }
 
                 GeometryReader { geo in
@@ -291,6 +298,18 @@ struct UsageChartView: View {
 
                 if let idx = hoverIndex, idx < data.count {
                     tooltip(for: data[idx])
+                }
+            }
+            .onAppear {
+                drawProgress = 0
+                withAnimation(.easeOut(duration: 0.6)) {
+                    drawProgress = 1
+                }
+            }
+            .onChange(of: data.count) { _, _ in
+                drawProgress = 0
+                withAnimation(.easeOut(duration: 0.6)) {
+                    drawProgress = 1
                 }
             }
 
@@ -345,7 +364,7 @@ struct UsageChartView: View {
         let inputPoints = points(for: data.map(\.inputTokens), maxVal: maxVal, stepX: stepX, size: size)
         let outputPoints = points(for: data.map(\.outputTokens), maxVal: maxVal, stepX: stepX, size: size)
 
-        // Draw gradient fills under curves (subtle depth)
+        // Draw gradient fills under curves
         drawGradientFill(context: context, points: inputPoints, size: size, color: inputColor)
         drawGradientFill(context: context, points: outputPoints, size: size, color: outputColor)
 

@@ -7,7 +7,7 @@ enum TimeFormatter {
         let totalSeconds = Int(interval)
 
         guard totalSeconds >= 60 else {
-            return "<1m"
+            return "\(totalSeconds)s"
         }
 
         let days = totalSeconds / 86400

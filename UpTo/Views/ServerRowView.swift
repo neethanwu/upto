@@ -10,7 +10,10 @@ struct ServerRowView: View {
     @State private var isPulsing = false
     @State private var isKilling = false
     @State private var appeared = false
+    @State private var now = Date()
     @Environment(\.colorScheme) private var colorScheme
+
+    private let uptimeTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var statusGreen: Color { .statusGreen(colorScheme) }
 
@@ -61,12 +64,13 @@ struct ServerRowView: View {
 
             // Right column: uptime or actions
             ZStack {
-                Text(TimeFormatter.format(server.uptime))
+                Text(TimeFormatter.format(now.timeIntervalSince(server.startTime)))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .contentTransition(.numericText())
-                    .animation(.easeOut(duration: 0.3), value: Int(server.uptime / 60))
+                    .animation(.easeOut(duration: 0.2), value: Int(now.timeIntervalSince(server.startTime)))
                     .opacity(isHovering ? 0 : 1)
+                    .onReceive(uptimeTimer) { now = $0 }
 
                 HStack(spacing: 3) {
                     ServerActionButton(label: "Kill", style: .kill) {
