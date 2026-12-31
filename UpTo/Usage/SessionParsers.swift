@@ -1,0 +1,217 @@
+import Foundation
+
+// One parser per agent. Each turns a record into a `UsageEvent` with non-overlapping token
+// counts and a key naming the model response, or returns nil if the record isn't usage.
+
+/// Claude Code: `~/.claude/projects/<project>/<session>.jsonl`, and one file per subagent in
+/// `<session>/subagents/`. A response is written once per content block with the same usage
+/// each time, so lines must be merged by message id.
+enum ClaudeCodeParser {
+    private struct Record: Decodable {
+        struct Message: Decodable {
+            let id: String?
+            let usage: Usage?
+        }
+        struct Usage: Decodable {
+            let input_tokens: Int64?
+            let cache_creation_input_tokens: Int64?
+            let cache_read_input_tokens: Int64?
+            let output_tokens: Int64?
+        }
+        let type: String
+        let timestamp: String
+        let sessionId: String?
+        let requestId: String?
+        let message: Message
+    }
+
+    static func event(from line: UnsafeRawBufferPointer) -> UsageEvent? {
+        // Most lines are of other types, and some are megabytes long. Only decode candidates.
+        if line.hasPrefix("{\"type\":\""), !line.hasPrefix("{\"type\":\"assistant\"") { return nil }
+        guard line.contains("\"type\":\"assistant\""), line.contains("\"usage\":"),
+              let record = line.decode(Record.self), record.type == "assistant",
+              let id = record.message.id, let usage = record.message.usage,
+              let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+
+        let tokens = TokenCounts(
+            input: usage.input_tokens ?? 0,
+            cacheWrite: usage.cache_creation_input_tokens ?? 0,
+            cacheRead: usage.cache_read_input_tokens ?? 0,
+            output: usage.output_tokens ?? 0
+        )
+        guard !tokens.isZero else { return nil }
+        return UsageEvent(
+            key: StableHash.of("claude", id, record.requestId ?? ""),
+            agent: .claudeCode,
+            session: StableHash.of("claude", record.sessionId ?? ""),
+            timestamp: timestamp,
+            tokens: tokens
+        )
+    }
+}
+
+/// Codex: `~/.codex/sessions/<y>/<m>/<d>/rollout-*.jsonl`, compressed to `.jsonl.zst` later.
+/// Only `token_usage_record` is read. The neighbouring `token_count` events repeat themselves,
+/// and forks and subagents start with a copy of their parent's running total.
+enum CodexParser {
+    private struct Record: Decodable {
+        struct Payload: Decodable {
+            let thread_id: String
+            let session_id: String?
+            let response_id: String
+            let usage: Usage
+        }
+        struct Usage: Decodable {
+            let input_tokens: Int64
+            let cached_input_tokens: Int64?
+            let cache_write_input_tokens: Int64?
+            let output_tokens: Int64
+        }
+        let timestamp: String
+        let payload: Payload
+    }
+
+    static func event(from line: UnsafeRawBufferPointer) -> UsageEvent? {
+        let start = UnsafeRawBufferPointer(rebasing: line.prefix(200))
+        guard start.contains("\"type\":\"token_usage_record\""),
+              let record = line.decode(Record.self),
+              let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+
+        // `input_tokens` is the whole prompt; the two cache figures are parts of it.
+        let usage = record.payload.usage
+        let cacheRead = min(usage.cached_input_tokens ?? 0, usage.input_tokens)
+        let cacheWrite = min(usage.cache_write_input_tokens ?? 0, usage.input_tokens - cacheRead)
+        return UsageEvent(
+            key: StableHash.of("codex", record.payload.response_id),
+            agent: .codex,
+            session: StableHash.of("codex", record.payload.session_id ?? record.payload.thread_id),
+            timestamp: timestamp,
+            tokens: TokenCounts(
+                input: usage.input_tokens - cacheRead - cacheWrite,
+                cacheWrite: cacheWrite,
+                cacheRead: cacheRead,
+                output: usage.output_tokens
+            )
+        )
+    }
+}
+
+/// Grok Build: `usage.json` in a session's folder lists finished turns.
+enum GrokBuildParser {
+    private struct Usage: Decodable {
+        let inputTokens: Int64?
+        let outputTokens: Int64?
+        let cachedReadTokens: Int64?
+        let cacheCreationTokens: Int64?
+
+        /// `inputTokens` is the whole prompt; the two cache figures are parts of it.
+        var tokens: TokenCounts {
+            let input = inputTokens ?? 0
+            let cacheRead = min(cachedReadTokens ?? 0, input)
+            let cacheWrite = min(cacheCreationTokens ?? 0, input - cacheRead)
+            return TokenCounts(
+                input: input - cacheRead - cacheWrite,
+                cacheWrite: cacheWrite,
+                cacheRead: cacheRead,
+                output: outputTokens ?? 0
+            )
+        }
+    }
+
+    private struct Ledger: Decodable {
+        struct Turn: Decodable {
+            let turnId: String?
+            let turnNumber: Int?
+            let endedAt: String?
+            let usage: Usage
+
+            private enum Keys: CodingKey { case turnId, turnNumber, endedAt }
+
+            init(from decoder: Decoder) throws {
+                let keys = try decoder.container(keyedBy: Keys.self)
+                turnId = try? keys.decode(String.self, forKey: .turnId)
+                turnNumber = try? keys.decode(Int.self, forKey: .turnNumber)
+                endedAt = try? keys.decode(String.self, forKey: .endedAt)
+                usage = try Usage(from: decoder)
+            }
+        }
+        let sessionId: String?
+        let turns: [Turn]
+    }
+
+    /// `usage.json`. Forked sessions repeat their parent's turns under the same turn id.
+    static func events(fromLedger data: Data, sessionID: String) -> [UsageEvent] {
+        guard let ledger = try? JSONDecoder().decode(Ledger.self, from: data) else { return [] }
+        let session = ledger.sessionId ?? sessionID
+        return ledger.turns.compactMap { turn in
+            guard let ended = turn.endedAt.flatMap(Timestamp.seconds), !turn.usage.tokens.isZero,
+                  let id = turn.turnId ?? turn.turnNumber.map({ "\(session)#\($0)" })
+            else { return nil }
+            return UsageEvent(
+                key: StableHash.of("grok", id),
+                agent: .grokBuild,
+                session: StableHash.of("grok", session),
+                timestamp: ended,
+                tokens: turn.usage.tokens
+            )
+        }
+    }
+
+    /// A subagent's turns are already included in its parent's figures.
+    static func isSubagent(sessionFolder: String) -> Bool {
+        struct Summary: Decodable { let session_kind: String? }
+        guard let data = FileManager.default.contents(atPath: sessionFolder + "/summary.json"),
+              let summary = try? JSONDecoder().decode(Summary.self, from: data)
+        else { return false }
+        return summary.session_kind == "subagent"
+    }
+}
+
+/// ISO 8601 to seconds since 1970. `ISO8601DateFormatter` is far slower, and this runs on
+/// every record of the first index.
+enum Timestamp {
+    static func seconds(_ text: String) -> Int64? {
+        var text = text
+        return text.withUTF8 { utf8 -> Int64? in
+            func number(_ start: Int, _ length: Int) -> Int64? {
+                var value: Int64 = 0
+                for index in start..<(start + length) {
+                    guard index < utf8.count, utf8[index] >= 48, utf8[index] <= 57 else { return nil }
+                    value = value * 10 + Int64(utf8[index] - 48)
+                }
+                return value
+            }
+            guard utf8.count >= 20,
+                  let year = number(0, 4), let month = number(5, 2), let day = number(8, 2),
+                  let hour = number(11, 2), let minute = number(14, 2), let second = number(17, 2),
+                  (1...12).contains(month), (1...31).contains(day)
+            else { return nil }
+
+            var zone = 19
+            if utf8[zone] == UInt8(ascii: ".") {
+                zone += 1
+                while zone < utf8.count, utf8[zone] >= 48, utf8[zone] <= 57 { zone += 1 }
+            }
+            guard zone < utf8.count else { return nil }
+            var offset: Int64 = 0
+            switch utf8[zone] {
+            case UInt8(ascii: "Z"): break
+            case UInt8(ascii: "+"), UInt8(ascii: "-"):
+                guard let hours = number(zone + 1, 2), let minutes = number(zone + 4, 2) else { return nil }
+                offset = (hours * 3600 + minutes * 60) * (utf8[zone] == UInt8(ascii: "-") ? -1 : 1)
+            default: return nil
+            }
+
+            // Days since 1970-01-01 in the Gregorian calendar, with years starting in March.
+            let shifted = month <= 2 ? year - 1 : year
+            let era = shifted / 400
+            let yearOfEra = shifted - era * 400
+            let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+            let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+            let days = era * 146_097 + dayOfEra - 719_468
+            return days * 86_400 + hour * 3600 + minute * 60 + second - offset
+        }
+    }
+}

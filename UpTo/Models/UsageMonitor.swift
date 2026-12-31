@@ -1,94 +1,51 @@
-import Combine
 import Foundation
 import Observation
-import SwiftUI
 
 @MainActor
 @Observable
 final class UsageMonitor {
-    var agents: [AgentUsage] = []
-    var isLoading = true
-    var parseProgress: Double = 0  // 0.0 to 1.0, 1.0 = done
+    private(set) var agents: [AgentUsage] = []
+    /// How much of the unread history has been indexed. Only set while that takes noticeable time.
+    private(set) var progress: Double?
 
-    private var timer: AnyCancellable?
-    private let pollInterval: TimeInterval = 30
-    private let providers: [ClaudeCodeUsageProvider] = [
-        ClaudeCodeUsageProvider()
-    ]
+    @ObservationIgnored private let indexer = UsageIndexer()
+    @ObservationIgnored private var poller: Poller?
+    @ObservationIgnored private var isScanning = false
 
     init() {
-        loadFromCache()
-
-        Task.detached { [weak self] in
-            guard let self else { return }
-            for provider in self.providers {
-                provider.fetchProgressively(batchSize: 5) { usage, progress in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        if let idx = self.agents.firstIndex(where: { $0.id == usage.id }) {
-                            self.agents[idx] = usage
-                        } else {
-                            self.agents.append(usage)
-                        }
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            self.parseProgress = progress
-                        }
-                        if self.isLoading {
-                            withAnimation(.easeOut(duration: 0.3)) {
-                                self.isLoading = false
-                            }
-                        }
-                    }
-                }
-            }
-            Task { @MainActor [weak self] in
-                withAnimation(.easeOut(duration: 0.3)) {
-                    self?.parseProgress = 1.0
-                }
-            }
+        // Nothing outside the popover shows usage, so a closed popover only needs a rare scan
+        // to keep the next one short.
+        poller = Poller(visible: 5, hidden: 600) { [weak self] in await self?.scan() }
+        Task {
+            if let saved = try? await indexer.currentUsage() { show(saved) }
+            poller?.refresh()
         }
-
-        startPolling()
     }
 
-    private func loadFromCache() {
-        var results: [AgentUsage] = []
-        for provider in providers {
-            if let usage = provider.fetchQuickUsage() {
-                results.append(usage)
-                isLoading = false
-                parseProgress = 1.0 // Cache is complete data
-            } else {
-                results.append(AgentUsage(
-                    id: provider.agentName.lowercased().replacingOccurrences(of: " ", with: "-"),
-                    agentName: provider.agentName,
-                    agentIcon: provider.agentIcon,
-                    totalTokens: 0, inputTokens: 0, outputTokens: 0,
-                    dailyTokens: [], sessionCount: nil, lastUpdated: nil
-                ))
-            }
-        }
-        agents = results
-    }
+    func setVisible(_ visible: Bool) { poller?.isVisible = visible }
+    func refresh() { poller?.refresh() }
 
-    private func startPolling() {
-        timer = Timer.publish(every: pollInterval, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                guard let self else { return }
-                Task { @MainActor in
-                    await self.refresh()
+    private func scan() async {
+        isScanning = true
+        defer {
+            isScanning = false
+            progress = nil
+        }
+        do {
+            let usage = try await indexer.scan { fraction, partial in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isScanning else { return } // arrived after the scan ended
+                    self.progress = fraction
+                    if let partial { self.show(partial) }
                 }
             }
+            show(usage)
+        } catch {
+            NSLog("upto: usage scan failed: \(error)")
+        }
     }
 
-    func refresh() async {
-        for provider in providers {
-            if let usage = await provider.fetchUsage(recentDays: 30) {
-                if let idx = agents.firstIndex(where: { $0.id == usage.id }) {
-                    agents[idx] = usage
-                }
-            }
-        }
+    private func show(_ usage: [AgentUsage]) {
+        if usage != agents { agents = usage }
     }
 }

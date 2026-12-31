@@ -14,7 +14,7 @@ struct StatusPopoverView: View {
     @State private var refreshAngle: Double = 0
     @State private var isVisible = false
     @State private var selectedTab: PopoverTab = .services
-    @State private var selectedRange: UsageRange = .days(1)
+    @State private var selectedRange: UsageRange = UsageRange.options[0]
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -35,7 +35,7 @@ struct StatusPopoverView: View {
                     ServerListView(monitor: serverMonitor)
                         .transition(.opacity)
                 case .usage:
-                    UsageListView(monitor: usageMonitor, selectedRange: $selectedRange)
+                    UsageListView(monitor: usageMonitor, range: selectedRange)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(x: 8)),
                             removal: .opacity.combined(with: .offset(x: -8))
@@ -62,6 +62,7 @@ struct StatusPopoverView: View {
     private func updateMonitors() {
         monitor.setVisible(isVisible && selectedTab == .services)
         serverMonitor.setVisible(isVisible && selectedTab == .servers)
+        usageMonitor.setVisible(isVisible && selectedTab == .usage)
     }
 
     // MARK: - Header
@@ -96,7 +97,7 @@ struct StatusPopoverView: View {
                     case .servers:
                         serverMonitor.refresh()
                     case .usage:
-                        Task { await usageMonitor.refresh() }
+                        usageMonitor.refresh()
                     }
                 } label: {
                     RefreshIcon()

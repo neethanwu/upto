@@ -2,25 +2,46 @@ import SwiftUI
 
 struct UsageListView: View {
     var monitor: UsageMonitor
-    @Binding var selectedRange: UsageRange
+    let range: UsageRange
 
     var body: some View {
-        if monitor.agents.isEmpty && !monitor.isLoading {
-            EmptyStateView(title: "No usage data", subtitle: "Install an AI agent to start tracking")
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(monitor.agents) { agent in
-                        UsageRowView(
-                            usage: agent,
-                            selectedRange: selectedRange,
-                            isLoading: monitor.isLoading,
-                            parseProgress: monitor.parseProgress
-                        )
+        VStack(spacing: 0) {
+            if let progress = monitor.progress { IndexingBar(progress: progress) }
+
+            if monitor.agents.isEmpty {
+                EmptyStateView(
+                    title: "No usage yet",
+                    subtitle: "Claude Code, Codex, Antigravity, and Grok Build appear here once used"
+                )
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(monitor.agents) { UsageRowView(usage: $0, range: range) }
                     }
                 }
+                .frame(maxHeight: Spacing.contentMaxHeight)
             }
-            .frame(maxHeight: 380)
         }
+        .animation(Timing.stateChange, value: monitor.progress == nil)
+    }
+}
+
+/// Shown while older sessions are still being read, so partial totals aren't taken as final.
+private struct IndexingBar: View {
+    let progress: Double
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Reading history")
+            ProgressView(value: min(max(progress, 0), 1))
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+            Text(progress, format: .percent.precision(.fractionLength(0)))
+                .monospacedDigit()
+        }
+        .font(.system(size: 10))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, Spacing.rowH)
+        .padding(.top, Spacing.rowV)
     }
 }
