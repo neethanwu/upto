@@ -31,13 +31,14 @@ final class PopoverPanelTests: XCTestCase {
     func testFollowsItsContentAndKeepsItsTop() {
         let content = Content()
         let panel = PopoverPanel(content: Popover(content: content), below: NSRect(x: 500, y: 700, width: 24, height: 24), on: nil)
-        XCTAssertEqual(panel.frame.height, 100)
-        let top = panel.frame.maxY
+        XCTAssertEqual(panel.popoverFrame.height, 100)
+        let top = panel.popoverFrame.maxY, window = panel.frame
         for height in [300.0, 80.0] {
             content.height = height
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            XCTAssertEqual(panel.frame.height, height)
-            XCTAssertEqual(panel.frame.maxY, top)
+            XCTAssertEqual(panel.popoverFrame.height, height)
+            XCTAssertEqual(panel.popoverFrame.maxY, top)
+            XCTAssertEqual(panel.frame, window)
         }
     }
 

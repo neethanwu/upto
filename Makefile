@@ -27,6 +27,9 @@ bundle: build
 	@rm -rf $(BUNDLE_DIR)
 	@mkdir -p $(BUNDLE_DIR)/Contents/MacOS
 	cp .build/release/$(BUNDLE_NAME) $(BUNDLE_DIR)/Contents/MacOS/$(BUNDLE_NAME)
+	@# SwiftPM records the oldest supported macOS as the SDK. macOS would then draw the app the way it looked back then.
+	vtool -set-build-version macos 14.0 $$(xcrun --sdk macosx --show-sdk-version) -replace \
+		-output $(BUNDLE_DIR)/Contents/MacOS/$(BUNDLE_NAME) $(BUNDLE_DIR)/Contents/MacOS/$(BUNDLE_NAME)
 	cp SupportFiles/Info.plist $(BUNDLE_DIR)/Contents/
 	@if [ -f SupportFiles/AppIcon.icns ]; then \
 		mkdir -p $(BUNDLE_DIR)/Contents/Resources; \
