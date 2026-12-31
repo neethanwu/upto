@@ -56,6 +56,7 @@ struct StatusPopoverView: View {
                     .frame(width: 20, height: 20)
                 Text("upto")
                     .font(.brand)
+                if let release = monitors.updates.newer { UpdateLink(updates: monitors.updates, release: release) }
             }
 
             Spacer()
@@ -292,6 +293,40 @@ private struct TabButton: View {
         .onHover { isHovering = $0 }
         .animation(Timing.hover, value: isHovering)
         .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+}
+
+// MARK: - Update
+
+/// Says that there is a newer version, and installs it on a click. If this copy can't do that,
+/// or it failed, the page opens from which it can be downloaded.
+private struct UpdateLink: View {
+    let updates: UpdateChecker
+    let release: UpdateChecker.Release
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovering = false
+
+    var body: some View {
+        if updates.isInstalling {
+            Text("Updating…").font(.small).foregroundStyle(.secondary)
+        } else {
+            Button {
+                Task {
+                    await updates.install()
+                    openURL(UpdateChecker.Release.page)
+                }
+            } label: {
+                Text(updates.canInstall ? "Update to \(release.version)" : "\(release.version) available")
+                    .font(.small)
+                    .foregroundStyle(Color.accentBlue(colorScheme))
+                    .underline(isHovering)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovering = $0 }
+            .help(updates.canInstall ? "Installs upto \(release.version) and starts it again" : "Shows where to get upto \(release.version)")
+        }
     }
 }
 

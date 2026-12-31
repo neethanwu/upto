@@ -2,6 +2,7 @@
 # Installs the latest release of upto, or updates to it:
 #   curl -fsSL https://raw.githubusercontent.com/neethanwu/upto/main/install.sh | bash
 # UPTO_DIR is the folder to install into, /Applications unless set.
+# Releases carry this script with them and run it when their update line is clicked.
 set -euo pipefail
 
 fail() { echo "upto: $1" >&2; exit 1; }
@@ -13,7 +14,7 @@ main() {
     # Who has to have signed the app. macOS itself doesn't check what curl downloads.
     local signed_by='identifier "com.upto.app" and anchor apple generic and certificate leaf[subject.OU] = "AV25N53237"'
     local folder="${UPTO_DIR:-/Applications}"
-    local app="$folder/UpTo.app" new="$folder/.UpTo.new.app"
+    local app="$folder/UpTo.app" new="$folder/.UpTo.new.app" old="$folder/.UpTo.old.app"
 
     [ "$(uname -s)" = Darwin ] || fail "needs macOS"
     [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || fail "needs macOS 14 or later"
@@ -29,12 +30,23 @@ main() {
     hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/dmg" "$work/upto.dmg" || fail "can't open the disk image"
     codesign --verify --deep --strict -R="$signed_by" "$work/dmg/UpTo.app" 2>/dev/null || fail "the app's signature is wrong; nothing was installed"
 
-    # Copied next to the old one first, so that one stays if the copy fails.
-    rm -rf "$new"
+    # The old one stays, and keeps running, until the new one is in its place.
+    rm -rf "$new" "$old"
     ditto "$work/dmg/UpTo.app" "$new"
-    pkill -f "^$app/Contents/MacOS/UpTo" || true
-    rm -rf "$app"
-    mv "$new" "$app"
+    if [ -e "$app" ]; then mv "$app" "$old" || fail "can't replace $app"; fi
+    if ! mv "$new" "$app"; then
+        [ ! -e "$old" ] || mv "$old" "$app"
+        fail "can't write to $app"
+    fi
+
+    # While the old one still runs, macOS would bring that to the front instead of starting this one.
+    # -a, as it may be the old one that runs this script.
+    pkill -af "^$app/Contents/MacOS/UpTo" || true
+    for _ in {1..50}; do
+        pgrep -aqf "^$app/Contents/MacOS/UpTo" || break
+        sleep 0.1
+    done
+    rm -rf "$old"
     open "$app"
     echo "Installed upto $(defaults read "$app/Contents/Info" CFBundleShortVersionString) in $folder. Look for the triangle in the menu bar."
 }

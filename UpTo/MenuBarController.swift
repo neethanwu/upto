@@ -9,6 +9,7 @@ struct Monitors {
     let servers = ServerMonitor()
     let usage: UsageMonitor
     let agents: AgentMonitor
+    let updates = UpdateChecker()
 
     init() {
         let usage = UsageMonitor()

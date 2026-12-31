@@ -24,6 +24,7 @@
 - **Service health** — a color-coded triangle in the menu bar (green/orange/red/gray), with the affected components listed per service and a notification when a service changes state
 - **Any status page** — Claude, OpenAI, xAI/Grok and Google/Gemini are built in; paste a Statuspage, RSS or Google Cloud status URL to add another
 - **Light and dark mode** — follows the system
+- **Updates** — a line in the popover when there is a new release. A click installs it; nothing is installed by itself
 - **Light on resources** — polls slowly while the popover is closed, and reads only what is new
 
 ## Install
@@ -32,7 +33,7 @@
 curl -fsSL https://raw.githubusercontent.com/neethanwu/upto/main/install.sh | bash
 ```
 
-Run the same command again to update. [The script](install.sh) checks that the app is signed by its developer before it replaces anything.
+To update, click the line that appears in the popover, or run the same command again. [The script](install.sh) behind both checks that the app is signed by its developer before it replaces anything.
 
 Or download the latest `.dmg` from [Releases](https://github.com/neethanwu/upto/releases), open it, and drag **UpTo.app** to Applications. Needs macOS 14 or later and Apple silicon.
 
@@ -68,7 +69,7 @@ make release
 
 ## How It Works
 
-Everything about agents is read from what they keep on this Mac. upto sends none of it anywhere, and goes online for two things only: the status pages, and the limits of your plan, for which it runs [the agent's own command](#plan-limits).
+Everything about agents is read from what they keep on this Mac. upto sends none of it anywhere, and goes online for three things only: the status pages, once a day the latest release on GitHub, and the limits of your plan, for which it runs [the agent's own command](#plan-limits).
 
 ### Agents
 
@@ -148,7 +149,7 @@ UpTo/
 ├── Models/           # Observable state: agents, usage, dev servers, services
 ├── Providers/        # Status page parsers
 ├── Services/         # Listening processes, git branches
-├── Support/          # Polling, notifications
+├── Support/          # Polling, notifications, the update notice
 ├── Usage/            # Session file readers, parsers, the usage index and plan limits
 ├── Views/            # Popover
 └── Utilities/        # Colors, menu bar icon

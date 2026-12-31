@@ -39,7 +39,10 @@ bundle: build
 
 # ── Sign ───────────────────────────────────────────────
 
+#    Only a signed copy gets the installer, with which it can update itself
+
 sign: bundle
+	cp install.sh $(BUNDLE_DIR)/Contents/Resources/
 	codesign --force --options runtime --entitlements SupportFiles/$(BUNDLE_NAME).entitlements --sign "$(SIGN_IDENTITY)" $(BUNDLE_DIR)
 	@echo "Signed: $(BUNDLE_DIR)"
 
