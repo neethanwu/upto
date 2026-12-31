@@ -1,6 +1,7 @@
 import Foundation
 
 /// Lets at most one refresh run at a time without losing a request that arrives meanwhile.
+/// Modelled in `formal/RefreshGate.tla`.
 struct RefreshGate {
     private(set) var isRunning = false
     private var isRequestedAgain = false

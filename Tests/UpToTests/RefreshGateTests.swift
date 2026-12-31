@@ -2,8 +2,8 @@ import XCTest
 @testable import UpTo
 
 final class RefreshGateTests: XCTestCase {
-    /// Walks every sequence of requests and finishes up to a length, checking that no request
-    /// is lost and that runs never overlap.
+    /// Walks every sequence of requests and finishes up to a length, checking the invariants of
+    /// `formal/RefreshGate.tla` on the Swift code itself.
     func testEveryShortHistory() {
         for length in 1...12 {
             for history in 0..<(1 << length) {

@@ -5,7 +5,7 @@ SIGN_IDENTITY ?= -
 
 -include .env
 
-.PHONY: build test bundle sign notarize-app dmg notarize-dmg release run clean
+.PHONY: build test verify bundle sign notarize-app dmg notarize-dmg release run clean
 
 # ── Build ──────────────────────────────────────────────
 
@@ -13,9 +13,13 @@ build:
 	swift build -c release
 
 # ── Check ──────────────────────────────────────────────
+#    test: unit tests. verify: TLA+ models in formal/ (needs Java)
 
 test:
 	swift test
+
+verify:
+	formal/check.sh
 
 # ── Bundle ─────────────────────────────────────────────
 
