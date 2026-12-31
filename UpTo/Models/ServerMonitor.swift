@@ -7,6 +7,7 @@ import Observation
 final class ServerMonitor {
     private(set) var servers: [DevServer] = []
 
+    @ObservationIgnored private let scanner = ServerScanner()
     @ObservationIgnored private var poller: Poller?
 
     init() {
@@ -17,9 +18,13 @@ final class ServerMonitor {
     func setVisible(_ visible: Bool) { poller?.isVisible = visible }
     func refresh() { poller?.refresh() }
 
-    func kill(server: DevServer) {
+    func stop(_ server: DevServer) {
         ProcessTable.terminate(server.pid, startedAt: server.startTime)
         servers.removeAll { $0.id == server.id }
+    }
+
+    func stopLeftBehind() {
+        for server in servers where server.isLeftBehind { stop(server) }
     }
 
     func openInBrowser(server: DevServer) {
@@ -28,9 +33,7 @@ final class ServerMonitor {
     }
 
     private func scan() async {
-        let found = await Task.detached(priority: .utility) {
-            ProcessTable.listeners().map(DevServer.init)
-        }.value
+        let found = await scanner.servers()
         if found != servers { servers = found }
     }
 }

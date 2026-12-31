@@ -3,12 +3,12 @@ import SwiftUI
 struct ServerRowView: View {
     let server: DevServer
     let onOpen: () -> Void
-    let onKill: () -> Void
+    let onStop: () -> Void
     var staggerIndex: Int = 0
     var now: Date = Date()
 
     @State private var isHovering = false
-    @State private var isKilling = false
+    @State private var isStopping = false
     @State private var appeared = false
     @Environment(\.colorScheme) private var colorScheme
 
@@ -16,7 +16,7 @@ struct ServerRowView: View {
         HStack(spacing: 10) {
             // Port column (68pt fixed)
             HStack(spacing: 6) {
-                StatusDot(color: .statusGreen(colorScheme))
+                StatusDot(color: server.isLeftBehind ? .statusOrange : .statusGreen(colorScheme))
 
                 Text(":\(String(server.port))")
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
@@ -31,17 +31,23 @@ struct ServerRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                if let branch = server.gitBranch {
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 10, weight: .medium))
-
-                        Text(branch)
+                if server.gitBranch != nil || server.startedBy != nil {
+                    HStack(spacing: 4) {
+                        if let agent = server.startedBy {
+                            AgentLogo(agent: agent)
+                                .frame(width: 11, height: 11)
+                                .help("Started by \(agent.name)")
+                        } else {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        Text(server.gitBranch ?? server.startedBy?.name ?? "")
                             .font(.system(size: 10, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,12 +60,12 @@ struct ServerRowView: View {
                     .opacity(isHovering ? 0 : 1)
 
                 HStack(spacing: 3) {
-                    ServerActionButton(label: "Kill", style: .kill) {
+                    ServerActionButton(label: "Stop", style: .stop) {
                         withAnimation(.easeOut(duration: 0.25)) {
-                            isKilling = true
+                            isStopping = true
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            onKill()
+                            onStop()
                         }
                     }
                     ServerActionButton(label: "Open", style: .open, action: onOpen)
@@ -70,9 +76,9 @@ struct ServerRowView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
-        // Kill: slide left + fade out
-        .opacity(isKilling ? 0 : 1.0)
-        .offset(x: isKilling ? -20 : 0)
+        // Stopping: slide left + fade out
+        .opacity(isStopping ? 0 : 1.0)
+        .offset(x: isStopping ? -20 : 0)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: isHovering)
         .onHover { isHovering = $0 }
@@ -90,7 +96,7 @@ struct ServerRowView: View {
 // MARK: - Server Action Button
 
 private enum ServerActionStyle {
-    case kill, open
+    case stop, open
 }
 
 private struct ServerActionButton: View {
@@ -102,7 +108,7 @@ private struct ServerActionButton: View {
 
     private var hoverColor: Color {
         switch style {
-        case .kill:
+        case .stop:
             return .destructiveRed(colorScheme)
         case .open:
             return .accentColor
