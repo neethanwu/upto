@@ -49,6 +49,22 @@ enum ClaudeCodeParser {
             tokens: tokens
         )
     }
+
+    static func compaction(from line: UnsafeRawBufferPointer) -> Compaction? {
+        struct Record: Decodable {
+            struct Metadata: Decodable {
+                let trigger: String
+                let preTokens: Int64
+            }
+            let timestamp: String
+            let compactMetadata: Metadata
+        }
+        guard UnsafeRawBufferPointer(rebasing: line.prefix(1000)).contains("\"subtype\":\"compact_boundary\""),
+              let record = line.decode(Record.self), record.compactMetadata.trigger == "auto",
+              let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+        return Compaction(timestamp: timestamp, tokens: record.compactMetadata.preTokens)
+    }
 }
 
 /// Codex: `~/.codex/sessions/<y>/<m>/<d>/rollout-*.jsonl`, compressed to `.jsonl.zst` later.
@@ -95,6 +111,40 @@ enum CodexParser {
                 output: usage.output_tokens
             )
         )
+    }
+
+    static func mayReportLimits(_ line: UnsafeRawBufferPointer) -> Bool {
+        UnsafeRawBufferPointer(rebasing: line.prefix(200)).contains("\"type\":\"token_count\"")
+            && line.contains("\"rate_limits\":{")
+            // Some models have a limit of their own, under another name.
+            && (line.contains("\"limit_id\":\"codex\"") || !line.contains("\"limit_id\":\""))
+    }
+
+    static func limits(from line: Data) -> LimitReport? {
+        struct Record: Decodable {
+            struct Payload: Decodable { let rate_limits: Limits }
+            struct Limits: Decodable {
+                let primary: Limit?
+                let secondary: Limit?
+            }
+            struct Limit: Decodable {
+                let used_percent: Double
+                let window_minutes: Int
+                let resets_at: Double
+            }
+            let timestamp: String
+            let payload: Payload
+        }
+        guard let record = try? JSONDecoder().decode(Record.self, from: line),
+              let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+        let limits = [record.payload.rate_limits.primary, record.payload.rate_limits.secondary].compactMap { $0 }
+        return LimitReport(agent: .codex, timestamp: timestamp, limits: limits.map {
+            UsageLimit(
+                used: $0.used_percent / 100, minutes: $0.window_minutes,
+                resetsAt: Date(timeIntervalSince1970: $0.resets_at)
+            )
+        }.sorted { $0.minutes < $1.minutes })
     }
 }
 

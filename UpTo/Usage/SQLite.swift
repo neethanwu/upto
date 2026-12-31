@@ -21,6 +21,18 @@ final class SQLiteConnection {
         sqlite3_busy_timeout(handle, 1000)
     }
 
+    /// Opens another app's database without changing it. A read-only connection to a WAL database
+    /// still creates `-wal` and `-shm` files next to it, so when no WAL is in use the database
+    /// is opened as immutable, which leaves nothing behind.
+    convenience init(readOnly path: String) throws {
+        let walSize = (try? FileManager.default.attributesOfItem(atPath: path + "-wal")[.size] as? Int) ?? 0
+        var uri = URLComponents()
+        uri.scheme = "file"
+        uri.path = path
+        uri.queryItems = [walSize > 0 ? URLQueryItem(name: "mode", value: "ro") : URLQueryItem(name: "immutable", value: "1")]
+        try self.init(path: uri.string ?? path, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI)
+    }
+
     deinit {
         for statement in statements.values { sqlite3_finalize(statement) }
         sqlite3_close_v2(handle)

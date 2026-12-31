@@ -74,7 +74,7 @@ final class ZstdTests: XCTestCase {
 }
 
 final class ParserTests: XCTestCase {
-    private func parse(_ line: String, _ parser: (UnsafeRawBufferPointer) -> UsageEvent?) -> UsageEvent? {
+    private func parse<Record>(_ line: String, _ parser: (UnsafeRawBufferPointer) -> Record?) -> Record? {
         Array(line.utf8).withUnsafeBytes { parser($0) }
     }
 
@@ -113,6 +113,25 @@ final class ParserTests: XCTestCase {
     func testCodexIgnoresRunningTotals() {
         let inherited = #"{"timestamp":"2026-12-30T10:00:00.000Z","ordinal":3,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":294000,"output_tokens":209,"total_tokens":294209},"last_token_usage":{"input_tokens":57000,"output_tokens":452,"total_tokens":57452}}}}"#
         XCTAssertNil(parse(inherited, CodexParser.event))
+    }
+
+    func testClaudeCodeCompactions() {
+        func compaction(_ trigger: String) -> String {
+            #"{"parentUuid":null,"type":"system","subtype":"compact_boundary","timestamp":"2026-12-30T10:00:00.000Z","compactMetadata":{"trigger":"\#(trigger)","preTokens":370000,"postTokens":50000}}"#
+        }
+        XCTAssertEqual(parse(compaction("auto"), ClaudeCodeParser.compaction)?.tokens, 370_000)
+        XCTAssertNil(parse(compaction("manual"), ClaudeCodeParser.compaction), "says nothing about the limit")
+    }
+
+    func testCodexLimits() throws {
+        func report(_ limit: String) -> String {
+            #"{"timestamp":"2026-12-30T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{\#(limit)"primary":{"used_percent":34.0,"window_minutes":10080,"resets_at":1798900000},"secondary":{"used_percent":91.0,"window_minutes":300,"resets_at":1798700000}}}}"#
+        }
+        XCTAssertEqual(parse(report(#""limit_id":"codex","#), { CodexParser.mayReportLimits($0) ? true : nil }), true)
+        XCTAssertNil(parse(report(#""limit_id":"codex_other","#), { CodexParser.mayReportLimits($0) ? true : nil }))
+        let limits = try XCTUnwrap(CodexParser.limits(from: Data(report("").utf8))).limits
+        XCTAssertEqual(limits.map(\.name), ["5-hour limit", "Weekly limit"])
+        XCTAssertEqual(limits.map(\.isNearlyUsedUp), [true, false])
     }
 
     func testGrokBuild() {

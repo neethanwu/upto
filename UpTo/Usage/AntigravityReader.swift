@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 /// Antigravity keeps each conversation in its own SQLite file. A model response is a step of
 /// type 15 whose `metadata` is a protobuf message:
@@ -12,7 +11,7 @@ import SQLite3
 enum AntigravityReader {
     static func events(path: String) throws -> [UsageEvent] {
         let conversation = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-        let database = try open(path)
+        let database = try SQLiteConnection(readOnly: path)
         var events: [UsageEvent] = []
         try database.run("SELECT idx, metadata FROM steps WHERE step_type = 15") { row in
             if let event = event(
@@ -58,18 +57,6 @@ enum AntigravityReader {
             timestamp: timestamp,
             tokens: tokens
         )
-    }
-
-    /// A read-only connection to a WAL database still creates `-wal` and `-shm` files next to
-    /// it. Those are another app's files, so when no WAL is in use, open the database as
-    /// immutable, which leaves nothing behind.
-    private static func open(_ path: String) throws -> SQLiteConnection {
-        let walSize = (try? FileManager.default.attributesOfItem(atPath: path + "-wal")[.size] as? Int) ?? 0
-        var uri = URLComponents()
-        uri.scheme = "file"
-        uri.path = path
-        uri.queryItems = [walSize > 0 ? URLQueryItem(name: "mode", value: "ro") : URLQueryItem(name: "immutable", value: "1")]
-        return try SQLiteConnection(path: uri.string ?? path, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI)
     }
 }
 

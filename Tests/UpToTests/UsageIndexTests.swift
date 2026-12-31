@@ -145,7 +145,7 @@ final class UsageIndexTests: XCTestCase {
 
     private func usage(_ events: [UsageEvent], now: String, zone: String) throws -> AgentUsage {
         let store = try UsageStore(path: indexPath)
-        try store.commit(events, path: "f", cursor: ReadCursor(inode: 0, size: 0, modified: 0, offset: 0, fingerprint: 0))
+        try store.commit(SessionRecords(responses: events), path: "f", cursor: ReadCursor(inode: 0, size: 0, modified: 0, offset: 0, fingerprint: 0))
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: zone)!
         let date = Date(timeIntervalSince1970: TimeInterval(Timestamp.seconds(now)!))
@@ -178,5 +178,38 @@ final class UsageIndexTests: XCTestCase {
         XCTAssertEqual(usage.buckets(in: UsageRange(days: 7)).map(\.tokens.output), [0, 1, 0, 0, 1, 0, 1])
         XCTAssertEqual(usage.sessionCount(in: UsageRange(days: 3)), 1)
         XCTAssertEqual(usage.sessionCount(in: UsageRange(days: 7)), 2)
+    }
+
+    // MARK: - Limits
+
+    func testNewestLimitsWinInAnyOrderUntilTheyStartAgain() throws {
+        func report(_ time: String, _ used: Double, resets: String) -> LimitReport {
+            LimitReport(agent: .codex, timestamp: Timestamp.seconds(time)!, limits: [
+                UsageLimit(used: used, minutes: 300, resetsAt: Date(timeIntervalSince1970: TimeInterval(Timestamp.seconds(resets)!)))
+            ])
+        }
+        let old = report("2026-12-30T10:00:00Z", 0.2, resets: "2026-12-30T15:00:00Z")
+        let new = report("2026-12-30T11:00:00Z", 0.9, resets: "2026-12-30T15:00:00Z")
+        for (index, order) in [[old, new], [new, old], [new, old, new]].enumerated() {
+            let store = try UsageStore(path: indexPath + "\(index)")
+            for report in order {
+                try store.commit(SessionRecords(limits: report), path: "f", cursor: ReadCursor(inode: 0, size: 0, modified: 0, offset: 0, fingerprint: 0))
+            }
+            func limits(at time: String) throws -> [Double] {
+                try store.usage(for: [.codex], now: Date(timeIntervalSince1970: TimeInterval(Timestamp.seconds(time)!)))[0].limits.map(\.used)
+            }
+            XCTAssertEqual(try limits(at: "2026-12-30T12:00:00Z"), [0.9])
+            XCTAssertEqual(try limits(at: "2026-12-30T15:00:01Z"), [])
+        }
+    }
+
+    func testCompactionSizeIsTheLargestOfThePastWeek() throws {
+        let store = try UsageStore(path: indexPath)
+        let now = Date(timeIntervalSince1970: 1_798_700_000)
+        XCTAssertNil(try store.compactionSize(now: now))
+        let day: Int64 = 86_400
+        let compactions = [(8, 900), (6, 370), (1, 220)].map { Compaction(timestamp: 1_798_700_000 - day * $0.0, tokens: $0.1) }
+        try store.commit(SessionRecords(compactions: compactions), path: "f", cursor: ReadCursor(inode: 0, size: 0, modified: 0, offset: 0, fingerprint: 0))
+        XCTAssertEqual(try store.compactionSize(now: now), 370)
     }
 }

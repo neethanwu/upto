@@ -74,6 +74,8 @@ actor UsageIndexer {
         return try currentUsage()
     }
 
+    func claudeCompactionSize() -> Int64? { (try? store().compactionSize()).flatMap { $0 } }
+
     private func store() throws -> UsageStore {
         if let openStore { return openStore }
         let store: UsageStore
@@ -95,14 +97,14 @@ actor UsageIndexer {
 
         switch file.format {
         case .claudeLines:
-            try readLines(file, saved, cutoff, store, ClaudeCodeParser.event)
+            try readLines(file, saved, cutoff, store, ClaudeCodeParser.event, compaction: ClaudeCodeParser.compaction)
         case .codexLines:
-            try readLines(file, saved, cutoff, store, CodexParser.event)
+            try readLines(file, saved, cutoff, store, CodexParser.event, mayReportLimits: CodexParser.mayReportLimits, limits: CodexParser.limits)
 
         case .codexArchive:
             // Archives never change, so there is no position to resume from.
             var events: [UsageEvent] = []
-            defer { try? store.commit(events, path: file.path, cursor: cursor) }
+            defer { try? store.commit(SessionRecords(responses: events), path: file.path, cursor: cursor) }
             let lines = LineStream(source: try ZstdSource(path: file.path), returnsUnterminatedTail: true)
             while let line = try lines.next() {
                 autoreleasepool {
@@ -114,18 +116,21 @@ actor UsageIndexer {
             let session = ((file.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
             let data = try Data(contentsOf: URL(fileURLWithPath: file.path))
             let events = GrokBuildParser.events(fromLedger: data, sessionID: session)
-            try store.commit(events.filter { $0.timestamp >= cutoff }, path: file.path, cursor: cursor)
+            try store.commit(SessionRecords(responses: events.filter { $0.timestamp >= cutoff }), path: file.path, cursor: cursor)
 
         case .antigravityDatabase:
             let events = try AntigravityReader.events(path: file.path)
             cursor.offset = 0
-            try store.commit(events.filter { $0.timestamp >= cutoff }, path: file.path, cursor: cursor)
+            try store.commit(SessionRecords(responses: events.filter { $0.timestamp >= cutoff }), path: file.path, cursor: cursor)
         }
     }
 
     private func readLines(
         _ file: SessionFile, _ saved: ReadCursor?, _ cutoff: Int64, _ store: UsageStore,
-        _ parse: (UnsafeRawBufferPointer) -> UsageEvent?
+        _ response: (UnsafeRawBufferPointer) -> UsageEvent?,
+        compaction: (UnsafeRawBufferPointer) -> Compaction? = { _ in nil },
+        mayReportLimits: (UnsafeRawBufferPointer) -> Bool = { _ in false },
+        limits: (Data) -> LimitReport? = { _ in nil }
     ) throws {
         var start: Int64 = 0
         if let saved, saved.inode == file.inode, saved.offset <= file.size,
@@ -134,7 +139,8 @@ actor UsageIndexer {
         }
 
         let lines = LineStream(source: try FileSource(path: file.path, offset: start), returnsUnterminatedTail: false)
-        var events: [UsageEvent] = []
+        var records = SessionRecords()
+        var limitsLine: Data? // reported after every request, but only the last one counts
         var committed: Int64 = 0
 
         func commit(finished: Bool) throws {
@@ -145,14 +151,22 @@ actor UsageIndexer {
                 inode: file.inode, size: finished ? file.size : -1, modified: file.modified, offset: offset,
                 fingerprint: FileSource.fingerprint(path: file.path, endingAt: offset)
             )
-            try store.commit(events, path: file.path, cursor: cursor)
-            events.removeAll(keepingCapacity: true)
+            records.limits = limitsLine.flatMap(limits)
+            try store.commit(records, path: file.path, cursor: cursor)
+            records = SessionRecords()
+            limitsLine = nil
             committed = lines.consumed
         }
 
         while let line = try lines.next() {
             autoreleasepool {
-                if let event = parse(line), event.timestamp >= cutoff { events.append(event) }
+                if let event = response(line) {
+                    if event.timestamp >= cutoff { records.responses.append(event) }
+                } else if let compaction = compaction(line) {
+                    records.compactions.append(compaction)
+                } else if mayReportLimits(line) {
+                    limitsLine = Data(line)
+                }
             }
             if lines.consumed - committed >= Self.bytesPerCommit { try commit(finished: false) }
         }

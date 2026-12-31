@@ -1,25 +1,5 @@
 import Foundation
 
-/// The coding agents whose local session records UpTo can read.
-/// Raw values are stored in the index, so never renumber them.
-enum AgentKind: Int, CaseIterable, Identifiable, Sendable {
-    case claudeCode = 1
-    case codex = 2
-    case antigravity = 3
-    case grokBuild = 4
-
-    var id: Int { rawValue }
-
-    var name: String {
-        switch self {
-        case .claudeCode: "Claude Code"
-        case .codex: "Codex"
-        case .antigravity: "Antigravity"
-        case .grokBuild: "Grok Build"
-        }
-    }
-}
-
 /// Token counts with the same meaning for every agent. The four parts never overlap,
 /// whatever the agent's own format does (Codex and Grok report cached tokens inside input).
 struct TokenCounts: Equatable, Sendable {
@@ -59,6 +39,45 @@ struct UsageEvent: Equatable, Sendable {
     let tokens: TokenCounts
 }
 
+/// A conversation that had grown too long and was summarised.
+struct Compaction: Equatable, Sendable {
+    let timestamp: Int64
+    /// Its size just before.
+    let tokens: Int64
+}
+
+/// What an agent said about its plan's limits at some moment.
+struct LimitReport: Equatable, Sendable {
+    let agent: AgentKind
+    let timestamp: Int64
+    let limits: [UsageLimit]
+}
+
+/// Everything taken from one stretch of a session file.
+struct SessionRecords {
+    var responses: [UsageEvent] = []
+    var compactions: [Compaction] = []
+    var limits: LimitReport?
+}
+
+/// A share of a plan that is used up over some period and then starts again.
+struct UsageLimit: Codable, Equatable, Sendable {
+    /// 0 to 1.
+    let used: Double
+    let minutes: Int
+    let resetsAt: Date
+
+    var name: String {
+        switch minutes {
+        case 10_080: "Weekly limit"
+        case let minutes where minutes % 1440 == 0: "\(minutes / 1440)-day limit"
+        default: "\(minutes / 60)-hour limit"
+        }
+    }
+
+    var isNearlyUsedUp: Bool { used >= 0.8 }
+}
+
 /// One bar of a chart: an hour or a day.
 struct UsageBucket: Equatable, Sendable, Identifiable {
     let start: Date
@@ -75,6 +94,8 @@ struct AgentUsage: Equatable, Sendable, Identifiable {
     let hours: [UsageBucket]
     /// When each session was last active, newest first.
     let sessionsLastActive: [Date]
+    /// What the agent last reported about its plan, shortest period first.
+    var limits: [UsageLimit] = []
 
     var id: Int { agent.id }
 

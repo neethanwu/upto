@@ -21,7 +21,7 @@ final class UsageStore {
     private let database: SQLiteConnection
 
     /// Raise this when stored data must be rebuilt. The index is only a cache.
-    private static let schemaVersion: Int64 = 1
+    private static let schemaVersion: Int64 = 2
 
     init(path: String) throws {
         database = try SQLiteConnection(path: path, flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
@@ -36,6 +36,8 @@ final class UsageStore {
                 try database.execute("""
                     DROP TABLE IF EXISTS responses;
                     DROP TABLE IF EXISTS files;
+                    DROP TABLE IF EXISTS compactions;
+                    DROP TABLE IF EXISTS limits;
                     CREATE TABLE responses (
                         key INTEGER PRIMARY KEY,
                         agent INTEGER NOT NULL,
@@ -55,6 +57,15 @@ final class UsageStore {
                         offset INTEGER NOT NULL,
                         fingerprint INTEGER NOT NULL
                     ) WITHOUT ROWID;
+                    CREATE TABLE compactions (
+                        time INTEGER PRIMARY KEY,
+                        tokens INTEGER NOT NULL
+                    );
+                    CREATE TABLE limits (
+                        agent INTEGER PRIMARY KEY,
+                        time INTEGER NOT NULL,
+                        json TEXT NOT NULL
+                    );
                     PRAGMA user_version = \(Self.schemaVersion);
                     """)
             }
@@ -72,10 +83,11 @@ final class UsageStore {
         return cursors
     }
 
-    /// Saves responses and the cursor that covers them, or neither.
-    func commit(_ events: [UsageEvent], path: String, cursor: ReadCursor) throws {
+    /// Saves records and the cursor that covers them, or neither. Each kind of record merges
+    /// in a way that doesn't depend on the order files are read in, or how often.
+    func commit(_ records: SessionRecords, path: String, cursor: ReadCursor) throws {
         try database.transaction {
-            for event in events {
+            for event in records.responses {
                 try database.run("""
                     INSERT INTO responses VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                     ON CONFLICT (key) DO UPDATE SET
@@ -90,11 +102,38 @@ final class UsageStore {
                         .integer(event.tokens.cacheRead), .integer(event.tokens.output),
                     ])
             }
+            for compaction in records.compactions {
+                try database.run("""
+                    INSERT INTO compactions VALUES (?1, ?2)
+                    ON CONFLICT (time) DO UPDATE SET tokens = max(tokens, excluded.tokens)
+                    """, [.integer(compaction.timestamp), .integer(compaction.tokens)])
+            }
+            if let report = records.limits {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                try database.run("""
+                    INSERT INTO limits VALUES (?1, ?2, ?3)
+                    ON CONFLICT (agent) DO UPDATE SET time = excluded.time, json = excluded.json
+                    WHERE (excluded.time, excluded.json) > (time, json)
+                    """, [
+                        .integer(Int64(report.agent.rawValue)), .integer(report.timestamp),
+                        .text(String(decoding: try encoder.encode(report.limits), as: UTF8.self)),
+                    ])
+            }
             try database.run("INSERT OR REPLACE INTO files VALUES (?1, ?2, ?3, ?4, ?5, ?6)", [
                 .text(path), .integer(cursor.inode), .integer(cursor.size), .integer(cursor.modified),
                 .integer(cursor.offset), .integer(cursor.fingerprint),
             ])
         }
+    }
+
+    /// The size at which Claude Code has to compact. It compacts earlier when it finds a quiet
+    /// moment, so of the past week's compactions the largest comes closest to the real limit.
+    func compactionSize(now: Date = Date()) throws -> Int64? {
+        var size: Int64 = 0
+        let weekAgo = Int64(now.timeIntervalSince1970) - 7 * 86_400
+        try database.run("SELECT max(tokens) FROM compactions WHERE time >= ?1", [.integer(weekAgo)]) { size = $0.integer(0) }
+        return size > 0 ? size : nil
     }
 
     /// Drops responses too old to be shown, and cursors of files that are gone or too old to
@@ -103,6 +142,7 @@ final class UsageStore {
         let stale = try cursors().keys.filter { !livePaths.contains($0) }
         try database.transaction {
             try database.run("DELETE FROM responses WHERE time < ?1", [.integer(cutoff)])
+            try database.run("DELETE FROM compactions WHERE time < ?1", [.integer(cutoff)])
             for path in stale { try database.run("DELETE FROM files WHERE path = ?1", [.text(path)]) }
         }
     }
@@ -149,8 +189,18 @@ final class UsageStore {
                 sessions[agent, default: []].append(Date(timeIntervalSince1970: TimeInterval(row.integer(1))))
             }
 
+        var limits: [AgentKind: [UsageLimit]] = [:]
+        try database.run("SELECT agent, json FROM limits") { row in
+            guard let agent = AgentKind(rawValue: Int(row.integer(0))) else { return }
+            // Once a limit has started again, the old figure means nothing.
+            limits[agent] = try? JSONDecoder().decode([UsageLimit].self, from: Data(row.text(1).utf8))
+                .filter { $0.resetsAt > now }
+        }
         return agents.map {
-            AgentUsage(agent: $0, days: days[$0]!, hours: hours[$0]!, sessionsLastActive: sessions[$0] ?? [])
+            AgentUsage(
+                agent: $0, days: days[$0]!, hours: hours[$0]!, sessionsLastActive: sessions[$0] ?? [],
+                limits: limits[$0] ?? []
+            )
         }
     }
 }

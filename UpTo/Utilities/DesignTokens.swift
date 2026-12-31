@@ -20,6 +20,11 @@ extension Color {
     /// Orange status — degraded service
     static let statusOrange = Color(red: 0xFF/255, green: 0x9F/255, blue: 0x0A/255)
 
+    /// Orange for text: darker in light mode, where the status colour is hard to read
+    static func attention(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? statusOrange : Color(red: 0xB2/255, green: 0x5E/255, blue: 0x00/255)
+    }
+
     /// Red destructive — kill/delete actions
     static func destructiveRed(_ scheme: ColorScheme) -> Color {
         scheme == .dark
@@ -60,6 +65,22 @@ enum Timing {
 }
 
 // MARK: - Reusable Components
+
+/// A thin bar showing how much of something is used. Grey until there is reason to look.
+struct Meter: View {
+    let value: Double
+    var isAlarming = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule().fill(.primary.opacity(0.14))
+            Capsule()
+                .fill(isAlarming ? AnyShapeStyle(Color.statusOrange) : AnyShapeStyle(.secondary))
+                .frame(width: max(geometry.size.width * min(max(value, 0), 1), geometry.size.height))
+        }
+        .accessibilityHidden(true)
+    }
+}
 
 struct EmptyStateView: View {
     let title: String

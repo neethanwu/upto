@@ -29,12 +29,15 @@ struct UsageRowView: View {
             .animation(Timing.hover, value: isHovering)
 
             if isExpanded {
-                UsageDetailView(
-                    buckets: usage.buckets(in: range),
-                    totals: totals,
-                    sessions: usage.sessionCount(in: range),
-                    isHourly: range.days == 1
-                )
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(usage.limits, id: \.minutes) { LimitView(limit: $0) }
+                    UsageDetailView(
+                        buckets: usage.buckets(in: range),
+                        totals: totals,
+                        sessions: usage.sessionCount(in: range),
+                        isHourly: range.days == 1
+                    )
+                }
                 .padding(.horizontal, Spacing.rowH)
                 .padding(.top, 2)
                 .padding(.bottom, 14)
@@ -54,6 +57,14 @@ struct UsageRowView: View {
                 .lineLimit(1)
 
             Spacer()
+
+            // Only the limit closest to its end, and only when that is near.
+            if !isExpanded, let limit = usage.limits.filter(\.isNearlyUsedUp).max(by: { $0.used < $1.used }) {
+                Text(limit.used, format: .percent.precision(.fractionLength(0)))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.attention(colorScheme))
+                    .help("\(limit.name), \(limit.resetDescription)")
+            }
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(CompactNumberFormatter.format(totals.headline))
@@ -75,6 +86,47 @@ struct UsageRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(usage.agent.name), \(totals.headline) tokens, \(range.label)")
         .accessibilityHint(isExpanded ? "Hides details" : "Shows details")
+    }
+}
+
+// MARK: - Limits
+
+private struct LimitView: View {
+    let limit: UsageLimit
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 0) {
+                Text(limit.name)
+                Spacer()
+                Text(limit.used, format: .percent.precision(.fractionLength(0)))
+                    .monospaced()
+                    .foregroundStyle(limit.isNearlyUsedUp ? Color.attention(colorScheme) : .primary)
+                Text(" · \(limit.resetDescription)")
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            Meter(value: limit.used, isAlarming: limit.isNearlyUsedUp)
+                .frame(height: 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension UsageLimit {
+    /// "resets 14:30" today, "resets Mon" within a week, "resets Jan 12" after that.
+    var resetDescription: String { resetDescription(now: Date(), calendar: .current) }
+
+    func resetDescription(now: Date, calendar: Calendar) -> String {
+        let format: Date.FormatStyle = if calendar.isDate(resetsAt, inSameDayAs: now) {
+            .dateTime.hour().minute()
+        } else if resetsAt.timeIntervalSince(now) < 6 * 86_400 {
+            .dateTime.weekday()
+        } else {
+            .dateTime.month().day()
+        }
+        return "resets \(resetsAt.formatted(format))"
     }
 }
 
