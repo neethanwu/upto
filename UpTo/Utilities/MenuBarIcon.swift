@@ -2,17 +2,17 @@ import AppKit
 
 enum MenuBarIcon {
 
-    static func statusImage(for status: HealthStatus, serverCount: Int = 0) -> NSImage {
+    static func statusImage(for status: HealthStatus, serverCount: Int = 0, agentNeedsYou: Bool = false) -> NSImage {
         let color: NSColor = switch status {
         case .operational: .systemGreen
         case .degraded: .systemOrange
         case .majorOutage: .systemRed
         case .unknown: .systemGray
         }
-        return dualTriangleImage(serviceColor: color, serversActive: serverCount > 0)
+        return dualTriangleImage(serviceColor: color, serversActive: serverCount > 0, agentNeedsYou: agentNeedsYou)
     }
 
-    private static func dualTriangleImage(serviceColor: NSColor, serversActive: Bool) -> NSImage {
+    private static func dualTriangleImage(serviceColor: NSColor, serversActive: Bool, agentNeedsYou: Bool) -> NSImage {
         let size = NSSize(width: 24, height: 24)
         let image = NSImage(size: size, flipped: true) { rect in
             // Coordinates mapped from the 72-unit logo viewBox to 24px
@@ -43,6 +43,12 @@ enum MenuBarIcon {
                 dim.setFill()
             }
             downPath.fill()
+
+            // Dot — an agent is waiting for an answer
+            if agentNeedsYou {
+                NSColor(red: 0xFF/255, green: 0x9F/255, blue: 0x0A/255, alpha: 1).setFill()
+                NSBezierPath(ovalIn: NSRect(x: 46 * scale, y: 6 * scale, width: 20 * scale, height: 20 * scale)).fill()
+            }
 
             return true
         }

@@ -2,16 +2,17 @@ import Observation
 import SwiftUI
 
 enum PopoverTab: String, CaseIterable {
-    case services = "Services"
-    case servers = "Servers"
+    case agents = "Agents"
     case usage = "Usage"
+    case servers = "Servers"
+    case services = "Services"
 }
 
 /// What was last looked at. Kept outside the popover, which starts afresh every time it opens.
 @MainActor
 @Observable
 final class PopoverSelection {
-    var tab: PopoverTab = .services
+    var tab: PopoverTab = .agents
     var range: UsageRange = UsageRange.options[0]
 }
 
@@ -30,21 +31,10 @@ struct StatusPopoverView: View {
 
             ZStack {
                 switch selection.tab {
-                case .services:
-                    serviceContent
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: -8)),
-                            removal: .opacity.combined(with: .offset(x: 8))
-                        ))
-                case .servers:
-                    ServerListView(monitor: serverMonitor)
-                        .transition(.opacity)
-                case .usage:
-                    UsageListView(monitor: usageMonitor, range: selection.range)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: 8)),
-                            removal: .opacity.combined(with: .offset(x: -8))
-                        ))
+                case .agents: AgentListView(monitor: agentMonitor).transition(.opacity)
+                case .usage: UsageListView(monitor: usageMonitor, range: selection.range).transition(.opacity)
+                case .servers: ServerListView(monitor: serverMonitor).transition(.opacity)
+                case .services: serviceContent.transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: selection.tab)
@@ -59,6 +49,7 @@ struct StatusPopoverView: View {
     private var monitor: StatusMonitor { monitors.services }
     private var serverMonitor: ServerMonitor { monitors.servers }
     private var usageMonitor: UsageMonitor { monitors.usage }
+    private var agentMonitor: AgentMonitor { monitors.agents }
 
     // MARK: - Header
 
@@ -87,6 +78,8 @@ struct StatusPopoverView: View {
                         refreshAngle += 360
                     }
                     switch selection.tab {
+                    case .agents:
+                        agentMonitor.refresh()
                     case .services:
                         monitor.refresh()
                     case .servers:
@@ -128,14 +121,13 @@ struct StatusPopoverView: View {
                                 .font(.system(size: 12, weight: selection.tab == tab ? .semibold : .regular))
                                 .foregroundStyle(selection.tab == tab ? .primary : .secondary)
 
-                            if tab == .servers, serverMonitor.servers.count > 0 {
-                                Text("\(serverMonitor.servers.count)")
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 16, height: 16)
-                                    .background(
-                                        Circle().fill(Color.accentBlue(colorScheme))
-                                    )
+                            if tab == .agents, agentMonitor.waitingCount > 0 {
+                                Text("\(agentMonitor.waitingCount)")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.black)
+                                    .frame(minWidth: 15, minHeight: 15)
+                                    .background(Color.statusOrange, in: Capsule())
+                                    .accessibilityLabel("\(agentMonitor.waitingCount) waiting")
                             }
                         }
 
@@ -216,6 +208,17 @@ struct StatusPopoverView: View {
 
             case .usage:
                 usageFooter
+
+            case .agents:
+                Toggle(isOn: Bindable(agentMonitor).alertsEnabled) {
+                    Text("Alert me when an agent needs me")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(.accentBlue(colorScheme))
             }
         }
         .frame(height: 32)

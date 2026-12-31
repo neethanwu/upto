@@ -7,13 +7,21 @@ import SwiftUI
 struct Monitors {
     let services = StatusMonitor()
     let servers = ServerMonitor()
-    let usage = UsageMonitor()
+    let usage: UsageMonitor
+    let agents: AgentMonitor
+
+    init() {
+        let usage = UsageMonitor()
+        self.usage = usage
+        agents = AgentMonitor(compactionSize: { await usage.claudeCompactionSize() })
+    }
 
     /// Each monitor works at full pace only while its own tab is on screen.
     func show(_ tab: PopoverTab?) {
         services.setVisible(tab == .services)
         servers.setVisible(tab == .servers)
         usage.setVisible(tab == .usage)
+        agents.setVisible(tab == .agents)
     }
 }
 
@@ -75,9 +83,11 @@ final class MenuBarController {
     private func updateIcon() {
         withObservationTracking {
             item.button?.image = MenuBarIcon.statusImage(
-                for: monitors.services.overallStatus, serverCount: monitors.servers.servers.count
+                for: monitors.services.overallStatus, serverCount: monitors.servers.servers.count,
+                agentNeedsYou: monitors.agents.waitingCount > 0
             )
-            item.button?.setAccessibilityLabel("upto, services \(monitors.services.overallStatus.label)")
+            let waiting = monitors.agents.waitingCount > 0 ? ", an agent needs you" : ""
+            item.button?.setAccessibilityLabel("upto, services \(monitors.services.overallStatus.label)\(waiting)")
         } onChange: { [weak self] in
             // Called just before the change, so read the new value a moment later.
             DispatchQueue.main.async { self?.updateIcon() }

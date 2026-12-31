@@ -24,6 +24,7 @@ final class UsageMonitor {
 
     func setVisible(_ visible: Bool) { poller?.isVisible = visible }
     func refresh() { poller?.refresh() }
+    func claudeCompactionSize() async -> Int64? { await indexer.claudeCompactionSize() }
 
     private func scan() async {
         isScanning = true

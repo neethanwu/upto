@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UserNotifications
 
 @MainActor
 @Observable
@@ -16,7 +15,6 @@ final class StatusMonitor {
 
     @ObservationIgnored private var poller: Poller?
     @ObservationIgnored private var failures: [UUID: Int] = [:]
-    @ObservationIgnored private var notificationsAvailable = false
 
     /// The last answer from each service. Most checks find nothing new, and then the server
     /// says so instead of sending a few hundred kilobytes to parse again.
@@ -30,7 +28,6 @@ final class StatusMonitor {
 
     init() {
         loadServices()
-        requestNotificationPermission()
         poller = Poller(visible: 60, hidden: 60) { [weak self] in await self?.checkAll() }
         poller?.refresh()
     }
@@ -76,7 +73,9 @@ final class StatusMonitor {
         // Losing or regaining the network is not news about the service.
         let newStatus = service.overallStatus
         if oldStatus != newStatus, oldStatus != .unknown, newStatus != .unknown {
-            sendNotification(serviceName: service.name, status: newStatus)
+            Notifier.shared.post(
+                title: service.name, body: newStatus == .operational ? "Back to operational" : newStatus.label
+            )
         }
     }
 
@@ -128,26 +127,6 @@ final class StatusMonitor {
         failures[id] = nil
         answers[id] = nil
         saveServices()
-    }
-
-    // MARK: - Notifications
-
-    private func requestNotificationPermission() {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        Task {
-            notificationsAvailable =
-                (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])) ?? false
-        }
-    }
-
-    private func sendNotification(serviceName: String, status: HealthStatus) {
-        guard notificationsAvailable else { return }
-        let content = UNMutableNotificationContent()
-        content.title = serviceName
-        content.body = status == .operational ? "Back to operational" : status.label
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        )
     }
 
     // MARK: - Persistence
