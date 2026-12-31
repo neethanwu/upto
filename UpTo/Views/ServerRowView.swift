@@ -47,12 +47,10 @@ struct ServerRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             // Right column: uptime or actions
-            ZStack {
+            ZStack(alignment: .trailing) {
                 Text(TimeFormatter.format(now.timeIntervalSince(server.startTime)))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-                    .animation(.easeOut(duration: 0.2), value: Int(now.timeIntervalSince(server.startTime)))
                     .opacity(isHovering ? 0 : 1)
 
                 HStack(spacing: 3) {

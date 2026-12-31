@@ -32,7 +32,6 @@ struct ServiceRowView: View {
                     Text(service.overallStatus.label)
                         .font(.system(size: 10))
                         .foregroundStyle(statusColor.opacity(0.8))
-                        .contentTransition(.numericText())
                         .animation(.easeOut(duration: 0.3), value: service.overallStatus)
                 }
 

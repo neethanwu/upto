@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 enum PopoverTab: String, CaseIterable {
@@ -6,15 +7,19 @@ enum PopoverTab: String, CaseIterable {
     case usage = "Usage"
 }
 
+/// What was last looked at. Kept outside the popover, which starts afresh every time it opens.
+@MainActor
+@Observable
+final class PopoverSelection {
+    var tab: PopoverTab = .services
+    var range: UsageRange = UsageRange.options[0]
+}
+
 struct StatusPopoverView: View {
-    var monitor: StatusMonitor
-    var serverMonitor: ServerMonitor
-    var usageMonitor: UsageMonitor
+    let monitors: Monitors
+    @Bindable var selection: PopoverSelection
     @State private var showingAddForm = false
     @State private var refreshAngle: Double = 0
-    @State private var isVisible = false
-    @State private var selectedTab: PopoverTab = .services
-    @State private var selectedRange: UsageRange = UsageRange.options[0]
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -24,7 +29,7 @@ struct StatusPopoverView: View {
             Divider().opacity(0.5).padding(.horizontal, 14)
 
             ZStack {
-                switch selectedTab {
+                switch selection.tab {
                 case .services:
                     serviceContent
                         .transition(.asymmetric(
@@ -35,35 +40,25 @@ struct StatusPopoverView: View {
                     ServerListView(monitor: serverMonitor)
                         .transition(.opacity)
                 case .usage:
-                    UsageListView(monitor: usageMonitor, range: selectedRange)
+                    UsageListView(monitor: usageMonitor, range: selection.range)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(x: 8)),
                             removal: .opacity.combined(with: .offset(x: -8))
                         ))
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: selectedTab)
+            .animation(.easeOut(duration: 0.2), value: selection.tab)
 
             Divider().opacity(0.5).padding(.horizontal, 14)
             footer
         }
         .frame(width: Spacing.popoverWidth)
         .fixedSize(horizontal: false, vertical: true)
-        .background {
-            PopoverBackground { isVisible in
-                self.isVisible = isVisible
-                updateMonitors()
-            }
-        }
-        .onChange(of: selectedTab) { updateMonitors() }
     }
 
-    /// Each monitor works at full pace only while its own tab is on screen.
-    private func updateMonitors() {
-        monitor.setVisible(isVisible && selectedTab == .services)
-        serverMonitor.setVisible(isVisible && selectedTab == .servers)
-        usageMonitor.setVisible(isVisible && selectedTab == .usage)
-    }
+    private var monitor: StatusMonitor { monitors.services }
+    private var serverMonitor: ServerMonitor { monitors.servers }
+    private var usageMonitor: UsageMonitor { monitors.usage }
 
     // MARK: - Header
 
@@ -79,7 +74,7 @@ struct StatusPopoverView: View {
             Spacer()
 
             HStack(spacing: 4) {
-                if selectedTab == .services, let lastChecked = monitor.lastRefreshTime {
+                if selection.tab == .services, let lastChecked = monitor.lastRefreshTime {
                     TimelineView(.everyMinute) { _ in
                         Text(relativeTime(lastChecked))
                             .font(.system(size: 10))
@@ -91,7 +86,7 @@ struct StatusPopoverView: View {
                     withAnimation(.linear(duration: 0.5)) {
                         refreshAngle += 360
                     }
-                    switch selectedTab {
+                    switch selection.tab {
                     case .services:
                         monitor.refresh()
                     case .servers:
@@ -124,14 +119,14 @@ struct StatusPopoverView: View {
             ForEach(PopoverTab.allCases, id: \.self) { tab in
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) {
-                        selectedTab = tab
+                        selection.tab = tab
                     }
                 } label: {
                     VStack(spacing: 4) {
                         HStack(spacing: 5) {
                             Text(tab.rawValue)
-                                .font(.system(size: 12, weight: selectedTab == tab ? .semibold : .regular))
-                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+                                .font(.system(size: 12, weight: selection.tab == tab ? .semibold : .regular))
+                                .foregroundStyle(selection.tab == tab ? .primary : .secondary)
 
                             if tab == .servers, serverMonitor.servers.count > 0 {
                                 Text("\(serverMonitor.servers.count)")
@@ -145,7 +140,7 @@ struct StatusPopoverView: View {
                         }
 
                         Rectangle()
-                            .fill(selectedTab == tab ? Color.primary : .clear)
+                            .fill(selection.tab == tab ? Color.primary : .clear)
                             .frame(height: 1.5)
                     }
                     .frame(maxWidth: .infinity)
@@ -187,7 +182,7 @@ struct StatusPopoverView: View {
 
     private var footer: some View {
         ZStack {
-            switch selectedTab {
+            switch selection.tab {
             case .services:
                 // Add Service button
                 HStack(spacing: 5) {
@@ -234,16 +229,16 @@ struct StatusPopoverView: View {
             ForEach(UsageRange.options, id: \.self) { range in
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) {
-                        selectedRange = range
+                        selection.range = range
                     }
                 } label: {
                     Text(range.label)
-                        .font(.system(size: 11, weight: selectedRange == range ? .semibold : .regular))
-                        .foregroundStyle(selectedRange == range ? .primary : .secondary)
+                        .font(.system(size: 11, weight: selection.range == range ? .semibold : .regular))
+                        .foregroundStyle(selection.range == range ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(
-                            selectedRange == range
+                            selection.range == range
                                 ? Color.primary.opacity(colorScheme == .dark ? 0.1 : 0.07)
                                 : .clear,
                             in: RoundedRectangle(cornerRadius: 5)
@@ -316,87 +311,45 @@ struct HeaderButton<Label: View>: View {
     }
 }
 
-// MARK: - Logo Mark (Triangle)
+// MARK: - Logo Mark
 
 struct LogoMark: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        Canvas { context, size in
-            // Map 72-unit viewBox to actual size
-            let s = min(size.width, size.height)
-            let scale = s / 72.0
-            let primaryColor = colorScheme == .dark
-                ? Color(red: 0xF5/255, green: 0xF5/255, blue: 0xF7/255)
-                : Color(red: 0x1D/255, green: 0x1D/255, blue: 0x1F/255)
-
-            // Up triangle (left) — full opacity
-            let upPath = Path { p in
-                p.move(to: CGPoint(x: 22 * scale, y: 14 * scale))
-                p.addLine(to: CGPoint(x: 40 * scale, y: 42 * scale))
-                p.addLine(to: CGPoint(x: 4 * scale, y: 42 * scale))
-                p.closeSubpath()
-            }
-            context.fill(upPath, with: .color(primaryColor))
-
-            // Down triangle (right) — muted
-            let downPath = Path { p in
-                p.move(to: CGPoint(x: 50 * scale, y: 58 * scale))
-                p.addLine(to: CGPoint(x: 32 * scale, y: 30 * scale))
-                p.addLine(to: CGPoint(x: 68 * scale, y: 30 * scale))
-                p.closeSubpath()
-            }
-            context.fill(downPath, with: .color(primaryColor.opacity(0.25)))
+        ZStack {
+            LogoTriangle(corners: [(22, 14), (40, 42), (4, 42)]).fill(.primary)
+            LogoTriangle(corners: [(50, 58), (32, 30), (68, 30)]).fill(.primary.opacity(0.25))
         }
+    }
+}
+
+/// One triangle of the logo, in the 72-unit square it was drawn in.
+private struct LogoTriangle: Shape {
+    let corners: [(CGFloat, CGFloat)]
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 72
+        var path = Path()
+        path.addLines(corners.map { CGPoint(x: $0.0 * scale, y: $0.1 * scale) })
+        path.closeSubpath()
+        return path
     }
 }
 
 // MARK: - Refresh Icon (Pier-style)
 
-struct RefreshIcon: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var iconColor: Color {
-        colorScheme == .dark
-            ? Color(red: 0x98/255, green: 0x98/255, blue: 0x9D/255)
-            : Color(red: 0x86/255, green: 0x86/255, blue: 0x8B/255)
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width / 16, size.height / 16)
-            context.scaleBy(x: scale, y: scale)
-
-            let shading = GraphicsContext.Shading.color(iconColor)
-            let stroke = StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
-
-            context.stroke(
-                Path { p in
-                    p.addArc(center: CGPoint(x: 8, y: 8), radius: 6,
-                             startAngle: .degrees(180), endAngle: .degrees(316),
-                             clockwise: false)
-                }, with: shading, style: stroke)
-
-            context.stroke(
-                Path { p in
-                    p.addArc(center: CGPoint(x: 8, y: 8), radius: 6,
-                             startAngle: .degrees(0), endAngle: .degrees(136),
-                             clockwise: false)
-                }, with: shading, style: stroke)
-
-            context.stroke(
-                Path { p in
-                    p.move(to: CGPoint(x: 12, y: 2))
-                    p.addLine(to: CGPoint(x: 13, y: 4))
-                    p.addLine(to: CGPoint(x: 11, y: 4.5))
-                }, with: shading, style: stroke)
-
-            context.stroke(
-                Path { p in
-                    p.move(to: CGPoint(x: 4, y: 14))
-                    p.addLine(to: CGPoint(x: 3, y: 12))
-                    p.addLine(to: CGPoint(x: 5, y: 11.5))
-                }, with: shading, style: stroke)
+struct RefreshIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: 8, y: 8)
+        for (start, end) in [(180.0, 316.0), (0.0, 136.0)] {
+            path.move(to: CGPoint(x: 8 + 6 * cos(start * .pi / 180), y: 8 + 6 * sin(start * .pi / 180)))
+            path.addArc(center: center, radius: 6, startAngle: .degrees(start), endAngle: .degrees(end), clockwise: false)
         }
+        path.addLines([CGPoint(x: 12, y: 2), CGPoint(x: 13, y: 4), CGPoint(x: 11, y: 4.5)])
+        path.addLines([CGPoint(x: 4, y: 14), CGPoint(x: 3, y: 12), CGPoint(x: 5, y: 11.5)])
+        let scale = min(rect.width, rect.height) / 16
+        return path
+            .strokedPath(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            .applying(CGAffineTransform(scaleX: scale, y: scale))
     }
 }

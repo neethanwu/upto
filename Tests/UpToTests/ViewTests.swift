@@ -19,34 +19,37 @@ final class AgentLogoTests: XCTestCase {
     }
 }
 
-final class PopoverWindowTests: XCTestCase {
+final class PopoverPanelTests: XCTestCase {
     @Observable final class Content { var height: CGFloat = 100 }
 
     private struct Popover: View {
         let content: Content
-        var body: some View {
-            Color.clear
-                .frame(width: 320, height: content.height)
-                .background { PopoverBackground { _ in } }
-        }
+        var body: some View { Color.clear.frame(width: 320, height: content.height) }
     }
 
-    /// Menu bar windows keep the height they were opened with unless told otherwise.
     @MainActor
-    func testWindowFollowsItsContentAndKeepsItsTop() {
+    func testFollowsItsContentAndKeepsItsTop() {
         let content = Content()
-        let host = NSHostingView(rootView: Popover(content: content))
-        host.sizingOptions = []
-        let window = NSWindow(
-            contentRect: NSRect(x: 100, y: 300, width: 320, height: 100), styleMask: .borderless, backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let panel = PopoverPanel(content: Popover(content: content), below: NSRect(x: 500, y: 700, width: 24, height: 24), on: nil)
+        XCTAssertEqual(panel.frame.height, 100)
+        let top = panel.frame.maxY
         for height in [300.0, 80.0] {
             content.height = height
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            XCTAssertEqual(window.frame.height, height)
-            XCTAssertEqual(window.frame.maxY, 400)
+            XCTAssertEqual(panel.frame.height, height)
+            XCTAssertEqual(panel.frame.maxY, top)
         }
+    }
+
+    @MainActor
+    func testIsGoneAfterClosing() {
+        weak var panel: PopoverPanel?
+        autoreleasepool {
+            let opened = PopoverPanel(content: Color.clear.frame(height: 50), below: .zero, on: nil)
+            panel = opened
+            opened.dismiss()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertNil(panel)
     }
 }

@@ -18,14 +18,15 @@ final class StatusMonitor {
     @ObservationIgnored private var failures: [UUID: Int] = [:]
     @ObservationIgnored private var notificationsAvailable = false
 
-    /// `URLSession.shared` keeps every response in a cache. These are only read once.
-    @ObservationIgnored private let session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 10
-        configuration.httpAdditionalHeaders = ["User-Agent": "upto/1.0 (macOS)"]
-        return URLSession(configuration: configuration)
-    }()
+    /// The last answer from each service. Most checks find nothing new, and then the server
+    /// says so instead of sending a few hundred kilobytes to parse again.
+    @ObservationIgnored private var answers: [UUID: Answer] = [:]
+
+    struct Answer: Sendable {
+        let result: ServiceStatusResult
+        let entityTag: String?
+        let modified: String?
+    }
 
     init() {
         loadServices()
@@ -40,12 +41,17 @@ final class StatusMonitor {
     // MARK: - Checking
 
     private func checkAll() async {
-        let session = session
-        await withTaskGroup(of: (UUID, ServiceStatusResult?).self) { group in
+        let session = Self.makeSession()
+        defer { session.finishTasksAndInvalidate() } // open connections hold on to memory
+        await withTaskGroup(of: (UUID, Answer?).self) { group in
             for service in services {
-                group.addTask { (service.id, await Self.fetchStatus(for: service, session: session)) }
+                let last = answers[service.id]
+                group.addTask { (service.id, await Self.fetchStatus(for: service, last: last, session: session)) }
             }
-            for await (id, result) in group { apply(result, to: id) }
+            for await (id, answer) in group {
+                if let answer { answers[id] = answer }
+                apply(answer?.result, to: id)
+            }
         }
         saveServices()
     }
@@ -74,13 +80,26 @@ final class StatusMonitor {
         }
     }
 
-    nonisolated private static func fetchStatus(
-        for service: MonitoredService, session: URLSession
-    ) async -> ServiceStatusResult? {
-        guard let url = URL(string: service.dataURL),
-              let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+    nonisolated private static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 10
+        configuration.httpAdditionalHeaders = ["User-Agent": "upto/1.0 (macOS)"]
+        return URLSession(configuration: configuration)
+    }
+
+    nonisolated static func fetchStatus(
+        for service: MonitoredService, last: Answer?, session: URLSession
+    ) async -> Answer? {
+        guard let url = URL(string: service.dataURL) else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(last?.entityTag, forHTTPHeaderField: "If-None-Match")
+        request.setValue(last?.modified, forHTTPHeaderField: "If-Modified-Since")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse
         else { return nil }
+        if http.statusCode == 304 { return last }
+        guard (200...299).contains(http.statusCode) else { return nil }
 
         let provider: StatusProvider? = switch service.providerType {
         case .atlassian: AtlassianProvider()
@@ -88,7 +107,12 @@ final class StatusMonitor {
         case .googleCloud: GoogleCloudProvider()
         case .htmlFallback: nil
         }
-        return try? provider?.parseStatus(from: data, url: url)
+        guard let result = try? provider?.parseStatus(from: data, url: url) else { return nil }
+        return Answer(
+            result: result,
+            entityTag: http.value(forHTTPHeaderField: "ETag"),
+            modified: http.value(forHTTPHeaderField: "Last-Modified")
+        )
     }
 
     // MARK: - Services
@@ -102,6 +126,7 @@ final class StatusMonitor {
     func removeService(id: UUID) {
         services.removeAll { $0.id == id }
         failures[id] = nil
+        answers[id] = nil
         saveServices()
     }
 

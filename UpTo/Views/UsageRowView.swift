@@ -59,12 +59,10 @@ struct UsageRowView: View {
                 Text(CompactNumberFormatter.format(totals.headline))
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
                     .foregroundStyle(totals.isZero ? .tertiary : .primary)
-                    .contentTransition(.numericText())
                 Text("tokens")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
-            .animation(Timing.stateChange, value: totals.headline)
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .semibold))
@@ -164,8 +162,6 @@ private struct Figure: View {
             }
             Text(CompactNumberFormatter.format(value))
                 .font(.system(size: 13, weight: .medium, design: .monospaced))
-                .contentTransition(.numericText())
-                .animation(Timing.hover, value: value)
         }
         .accessibilityElement(children: .combine)
     }
@@ -175,6 +171,8 @@ private struct Figure: View {
 
 /// Stacked bars, one per hour or day. Bars compare amounts honestly; a smoothed line would
 /// invent values between days and hide the days without any activity.
+///
+/// Made of shapes: `Canvas` draws with Metal, which takes about 280 MB the moment it appears.
 private struct UsageBars: View {
     let buckets: [UsageBucket]
     @Binding var hovered: Int?
@@ -182,46 +180,74 @@ private struct UsageBars: View {
 
     var body: some View {
         GeometryReader { geometry in
-            Canvas { context, size in draw(in: context, size: size) }
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let point):
-                        let index = Int(point.x / geometry.size.width * CGFloat(buckets.count))
-                        hovered = min(max(index, 0), buckets.count - 1)
-                    case .ended:
-                        hovered = nil
-                    }
+            ZStack {
+                if let hovered {
+                    bars { $0 != hovered }.opacity(0.35)
+                    bars { $0 == hovered }
+                } else {
+                    bars { _ in true }
                 }
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    let index = Int(point.x / geometry.size.width * CGFloat(buckets.count))
+                    hovered = min(max(index, 0), buckets.count - 1)
+                case .ended:
+                    hovered = nil
+                }
+            }
         }
         .onChange(of: buckets.count) { hovered = nil }
         .accessibilityHidden(true) // the figures below say the same
     }
 
-    private func draw(in context: GraphicsContext, size: CGSize) {
+    private func bars(_ isIncluded: @escaping @Sendable (Int) -> Bool) -> some View {
+        ZStack {
+            Bars(buckets: buckets, part: .empty, isIncluded: isIncluded).fill(.primary.opacity(0.15))
+            Bars(buckets: buckets, part: .whole, isIncluded: isIncluded).fill(Color.accentBlue(colorScheme))
+            Bars(buckets: buckets, part: .output, isIncluded: isIncluded).fill(Color.statusGreen(colorScheme))
+        }
+    }
+}
+
+private struct Bars: Shape {
+    enum Part { case empty, whole, output }
+
+    let buckets: [UsageBucket]
+    let part: Part
+    let isIncluded: @Sendable (Int) -> Bool
+
+    func path(in rect: CGRect) -> Path {
         let peak = CGFloat(max(buckets.map(\.tokens.headline).max() ?? 0, 1))
-        let slot = size.width / CGFloat(buckets.count)
+        let slot = rect.width / CGFloat(buckets.count)
         let width = min(max(slot * 0.72, 2), 36)
         let radius = min(width / 4, 2.5)
 
-        for (index, bucket) in buckets.enumerated() {
-            let left = slot * CGFloat(index) + (slot - width) / 2
-            let isDimmed = hovered != nil && hovered != index
-            var bar = context
-            bar.opacity = isDimmed ? 0.35 : 1
-
-            guard bucket.tokens.headline > 0 else {
-                let tick = CGRect(x: left, y: size.height - 1, width: width, height: 1)
-                bar.fill(Path(tick), with: .color(.primary.opacity(0.15)))
+        var path = Path()
+        for (index, bucket) in buckets.enumerated() where isIncluded(index) {
+            let left = rect.minX + slot * CGFloat(index) + (slot - width) / 2
+            let total = bucket.tokens.headline
+            guard total > 0 else {
+                if part == .empty { path.addRect(CGRect(x: left, y: rect.maxY - 1, width: width, height: 1)) }
                 continue
             }
-            let height = max(CGFloat(bucket.tokens.headline) / peak * size.height, 2)
-            let outputHeight = CGFloat(bucket.tokens.output) / CGFloat(bucket.tokens.headline) * height
-            let whole = CGRect(x: left, y: size.height - height, width: width, height: height)
-            let top = CGRect(x: left, y: whole.minY, width: width, height: outputHeight)
-            bar.clip(to: Path(roundedRect: whole, cornerRadius: radius))
-            bar.fill(Path(whole), with: .color(.accentBlue(colorScheme)))
-            bar.fill(Path(top), with: .color(.statusGreen(colorScheme)))
+            let height = max(CGFloat(total) / peak * rect.height, 2)
+            let whole = Path(
+                roundedRect: CGRect(x: left, y: rect.maxY - height, width: width, height: height), cornerRadius: radius
+            )
+            switch part {
+            case .empty: break
+            case .whole: path.addPath(whole)
+            case .output:
+                let share = CGFloat(bucket.tokens.output) / CGFloat(total)
+                guard share > 0 else { break }
+                path.addPath(whole.intersection(Path(
+                    CGRect(x: left, y: rect.maxY - height, width: width, height: height * share)
+                )))
+            }
         }
+        return path
     }
 }
