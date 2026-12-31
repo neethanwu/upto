@@ -3,12 +3,16 @@ import SwiftUI
 struct ServerListView: View {
     var monitor: ServerMonitor
 
+    private var showsSeconds: Bool {
+        monitor.servers.contains { -$0.startTime.timeIntervalSinceNow < 60 }
+    }
+
     var body: some View {
         if monitor.servers.isEmpty {
             EmptyStateView(title: "No servers running", subtitle: "Start a dev server to see it here")
         } else {
-            // Single TimelineView drives uptime for ALL rows — no per-row timers
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            // One timeline drives the uptime of every row. Only the first minute counts seconds.
+            TimelineView(.periodic(from: .now, by: showsSeconds ? 1 : 20)) { timeline in
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(monitor.servers.enumerated()), id: \.element.id) { index, server in

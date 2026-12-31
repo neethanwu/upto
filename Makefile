@@ -5,12 +5,17 @@ SIGN_IDENTITY ?= -
 
 -include .env
 
-.PHONY: build bundle sign notarize-app dmg notarize-dmg release run clean
+.PHONY: build test bundle sign notarize-app dmg notarize-dmg release run clean
 
 # ── Build ──────────────────────────────────────────────
 
 build:
 	swift build -c release
+
+# ── Check ──────────────────────────────────────────────
+
+test:
+	swift test
 
 # ── Bundle ─────────────────────────────────────────────
 

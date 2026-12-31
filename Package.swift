@@ -14,6 +14,11 @@ let package = Package(
             dependencies: [],
             path: "UpTo",
             exclude: ["Resources"]
-        )
+        ),
+        .testTarget(
+            name: "UpToTests",
+            dependencies: ["UpTo"],
+            path: "Tests/UpToTests"
+        ),
     ]
 )

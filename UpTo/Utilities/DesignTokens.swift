@@ -7,7 +7,7 @@ extension Color {
     static func accentBlue(_ scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(red: 0x0A/255, green: 0x84/255, blue: 0xFF/255)
-            : Color(red: 0x00/255, green: 0x7A/255, blue: 0xFF/255)
+            : Color(red: 0x00/255, green: 0x6E/255, blue: 0xE6/255)
     }
 
     /// Green status — operational indicator, chart output
@@ -16,6 +16,9 @@ extension Color {
             ? Color(red: 0x30/255, green: 0xD1/255, blue: 0x58/255)
             : Color(red: 0x2D/255, green: 0xB8/255, blue: 0x4D/255)
     }
+
+    /// Orange status — degraded service
+    static let statusOrange = Color(red: 0xFF/255, green: 0x9F/255, blue: 0x0A/255)
 
     /// Red destructive — kill/delete actions
     static func destructiveRed(_ scheme: ColorScheme) -> Color {
@@ -69,9 +72,11 @@ struct EmptyStateView: View {
                 .foregroundStyle(.secondary)
             Text(subtitle)
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
+        .padding(.horizontal, Spacing.rowH)
         .padding(.vertical, Spacing.emptyStateV)
     }
 }

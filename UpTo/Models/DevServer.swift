@@ -1,24 +1,21 @@
 import Foundation
 
-struct DevServer: Identifiable, Equatable {
-    let id: UUID
+struct DevServer: Identifiable, Equatable, Sendable {
     let pid: Int32
     let port: UInt16
-    let processName: String
     let projectName: String
-    let projectPath: String
     let gitBranch: String?
     let startTime: Date
 
-    var displayName: String {
-        projectName
-    }
+    var id: String { "\(pid):\(port)" }
 
-    var uptime: TimeInterval {
-        Date().timeIntervalSince(startTime)
-    }
-
-    static func == (lhs: DevServer, rhs: DevServer) -> Bool {
-        lhs.pid == rhs.pid && lhs.port == rhs.port
+    init(_ listener: ProcessTable.Listener) {
+        pid = listener.pid
+        port = listener.port
+        let folder = ProcessTable.workingDirectory(of: pid)
+        let folderName = folder.map { ($0 as NSString).lastPathComponent }.flatMap { $0 == "/" ? nil : $0 }
+        projectName = folderName ?? ProcessTable.name(of: pid) ?? "Unknown"
+        gitBranch = folder.flatMap(GitBranchReader.branch)
+        startTime = ProcessTable.startTime(of: pid) ?? Date(timeIntervalSince1970: 0)
     }
 }

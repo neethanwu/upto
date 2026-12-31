@@ -8,29 +8,15 @@ struct ServerRowView: View {
     var now: Date = Date()
 
     @State private var isHovering = false
-    @State private var isPulsing = false
     @State private var isKilling = false
     @State private var appeared = false
     @Environment(\.colorScheme) private var colorScheme
-
-    private var statusGreen: Color { .statusGreen(colorScheme) }
-
-    private var pulseMinOpacity: Double {
-        colorScheme == .dark ? 0.3 : 0.5
-    }
 
     var body: some View {
         HStack(spacing: 10) {
             // Port column (68pt fixed)
             HStack(spacing: 6) {
-                Circle()
-                    .fill(statusGreen)
-                    .frame(width: 6, height: 6)
-                    .opacity(isPulsing ? pulseMinOpacity : 1.0)
-                    .animation(
-                        .easeInOut(duration: 1.5).repeatForever(autoreverses: true),
-                        value: isPulsing
-                    )
+                StatusDot(color: .statusGreen(colorScheme))
 
                 Text(":\(String(server.port))")
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
@@ -40,7 +26,7 @@ struct ServerRowView: View {
 
             // Info column
             VStack(alignment: .leading, spacing: 2) {
-                Text(server.displayName)
+                Text(server.projectName)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -55,7 +41,7 @@ struct ServerRowView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +50,7 @@ struct ServerRowView: View {
             ZStack {
                 Text(TimeFormatter.format(now.timeIntervalSince(server.startTime)))
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
                     .animation(.easeOut(duration: 0.2), value: Int(now.timeIntervalSince(server.startTime)))
                     .opacity(isHovering ? 0 : 1)
@@ -96,7 +82,6 @@ struct ServerRowView: View {
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 4)
         .onAppear {
-            isPulsing = true
             withAnimation(.easeOut(duration: 0.3).delay(Double(staggerIndex) * 0.05)) {
                 appeared = true
             }

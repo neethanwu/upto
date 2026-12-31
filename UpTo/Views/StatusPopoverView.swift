@@ -7,11 +7,12 @@ enum PopoverTab: String, CaseIterable {
 }
 
 struct StatusPopoverView: View {
-    @Bindable var monitor: StatusMonitor
+    var monitor: StatusMonitor
     var serverMonitor: ServerMonitor
     var usageMonitor: UsageMonitor
     @State private var showingAddForm = false
     @State private var refreshAngle: Double = 0
+    @State private var isVisible = false
     @State private var selectedTab: PopoverTab = .services
     @State private var selectedRange: UsageRange = .days(1)
     @Environment(\.colorScheme) private var colorScheme
@@ -20,7 +21,7 @@ struct StatusPopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             tabBar
-            Divider().opacity(0.06).padding(.horizontal, 14)
+            Divider().opacity(0.5).padding(.horizontal, 14)
 
             ZStack {
                 switch selectedTab {
@@ -43,11 +44,23 @@ struct StatusPopoverView: View {
             }
             .animation(.easeOut(duration: 0.2), value: selectedTab)
 
-            Divider().opacity(0.06).padding(.horizontal, 14)
+            Divider().opacity(0.5).padding(.horizontal, 14)
             footer
         }
-        .frame(width: 320)
+        .frame(width: Spacing.popoverWidth)
         .fixedSize(horizontal: false, vertical: true)
+        .background {
+            PopoverBackground { isVisible in
+                self.isVisible = isVisible
+                updateMonitors()
+            }
+        }
+        .onChange(of: selectedTab) { updateMonitors() }
+    }
+
+    /// Each monitor works at full pace only while its own tab is on screen.
+    private func updateMonitors() {
+        serverMonitor.setVisible(isVisible && selectedTab == .servers)
     }
 
     // MARK: - Header
@@ -65,9 +78,11 @@ struct StatusPopoverView: View {
 
             HStack(spacing: 4) {
                 if selectedTab == .services, let lastChecked = monitor.lastRefreshTime {
-                    Text(relativeTime(lastChecked))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                    TimelineView(.everyMinute) { _ in
+                        Text(relativeTime(lastChecked))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 HeaderButton {
@@ -78,7 +93,7 @@ struct StatusPopoverView: View {
                     case .services:
                         monitor.refresh()
                     case .servers:
-                        Task { await serverMonitor.refresh() }
+                        serverMonitor.refresh()
                     case .usage:
                         Task { await usageMonitor.refresh() }
                     }
@@ -114,7 +129,7 @@ struct StatusPopoverView: View {
                         HStack(spacing: 5) {
                             Text(tab.rawValue)
                                 .font(.system(size: 12, weight: selectedTab == tab ? .semibold : .regular))
-                                .foregroundStyle(selectedTab == tab ? .primary : .tertiary)
+                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
 
                             if tab == .servers, serverMonitor.servers.count > 0 {
                                 Text("\(serverMonitor.servers.count)")
@@ -222,7 +237,7 @@ struct StatusPopoverView: View {
                 } label: {
                     Text(range.label)
                         .font(.system(size: 11, weight: selectedRange == range ? .semibold : .regular))
-                        .foregroundStyle(selectedRange == range ? .primary : .tertiary)
+                        .foregroundStyle(selectedRange == range ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(
