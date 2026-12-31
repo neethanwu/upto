@@ -30,7 +30,8 @@ actor UsageIndexer {
     /// What the index holds now, without reading any session files. Leaves out agents that
     /// haven't been used lately.
     func currentUsage() throws -> [AgentUsage] {
-        try store().usage(for: AgentKind.allCases).filter { !$0.sessionsLastActive.isEmpty }
+        let opened = files.agentsOpened(since: Date().addingTimeInterval(-TimeInterval(UsageRange.longest) * 86_400))
+        return try store().usage(for: AgentKind.allCases).filter { !$0.sessionsLastActive.isEmpty || opened.contains($0.agent) }
     }
 
     /// Reads everything new. `onProgress` gets the fraction done and, about once a second,

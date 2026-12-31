@@ -199,7 +199,7 @@ final class UsageIndexTests: XCTestCase {
             to: ".copilot/session-state/s1/events.jsonl"
         )
         let usage = try await makeIndexer().scan()
-        XCTAssertEqual(usage.map(\.agent), [.copilot], "agents without usage are left out")
+        XCTAssertEqual(usage.map(\.agent), [.claudeCode, .copilot], "opened without using anything, and used")
         XCTAssertEqual(total(usage, .copilot), TokenCounts(input: 105, cacheWrite: 300, cacheRead: 600, output: 31))
     }
 
@@ -218,7 +218,7 @@ final class UsageIndexTests: XCTestCase {
         )
         let usage = try await makeIndexer().scan()
         XCTAssertEqual(total(usage, .geminiCLI), TokenCounts(input: 42 + 7, cacheRead: 60, output: 15 + 1))
-        XCTAssertEqual(usage[0].sessionsLastActive.count, 2)
+        XCTAssertEqual(usage.first { $0.agent == .geminiCLI }?.sessionsLastActive.count, 2)
     }
 
     func testPi() async throws {
@@ -292,5 +292,20 @@ final class UsageIndexTests: XCTestCase {
         let compactions = [(8, 900), (6, 370), (1, 220)].map { Compaction(timestamp: 1_798_700_000 - day * $0.0, tokens: $0.1) }
         try store.commit(SessionRecords(compactions: compactions), path: "f", cursor: ReadCursor(inode: 0, size: 0, modified: 0, offset: 0, fingerprint: 0))
         XCTAssertEqual(try store.compactionSize(now: now), 370)
+    }
+}
+
+final class OpenedAgentTests: XCTestCase {
+    func testAgentsOpenedLately() throws {
+        let home = try TemporaryFolder()
+        func session(_ path: String, daysAgo: Double) throws {
+            let path = home.path + "/" + path
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: path)
+        }
+        try session(".grok/sessions/project", daysAgo: 4)
+        try session(".codex/sessions/2025", daysAgo: 200)
+        try session(".claude/projects/.hidden", daysAgo: 0)
+        XCTAssertEqual(SessionFiles(home: home.path).agentsOpened(since: Date().addingTimeInterval(-30 * 86_400)), [.grokBuild])
     }
 }

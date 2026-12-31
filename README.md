@@ -113,7 +113,7 @@ Status pages are checked every 60 seconds. The menu bar icon shows the worst sta
 
 - The number next to an agent is **input + cache writes + output**. Cache reads are shown separately: agents re-read the whole conversation on every step, so including them would bury everything else.
 - Agents write the same response to disk several times. Each response is counted once, by its id.
-- Agents not used in the last 30 days are left out.
+- Agents not opened in the last 30 days are left out.
 - Codex reports its plan's limits after every request. The other agents don't store theirs on disk.
 - Counts are kept in `~/.upto/cache/usage.sqlite` for 32 days. Deleting that file makes upto read the history again.
 

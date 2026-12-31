@@ -100,6 +100,21 @@ struct SessionFiles {
         return files.sorted { $0.modified > $1.modified }
     }
 
+    /// Agents with a session from after `cutoff`, even if nothing was used in it.
+    func agentsOpened(since cutoff: Date) -> Set<AgentKind> {
+        let roots: [AgentKind: [String]] = [.claudeCode: claude, .codex: codex, .antigravity: antigravity, .grokBuild: grok]
+        return Set(roots.filter { _, folders in
+            folders.contains { folder in
+                let inside = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+                return inside.contains { name in
+                    var info = stat()
+                    return !name.hasPrefix(".") && stat(folder + "/" + name, &info) == 0
+                        && TimeInterval(info.st_mtimespec.tv_sec) >= cutoff.timeIntervalSince1970
+                }
+            }
+        }.keys)
+    }
+
     private static func walk(_ root: String, _ visit: (String, stat) -> Void) {
         var roots: [UnsafeMutablePointer<CChar>?] = [strdup(root), nil]
         defer { free(roots[0]) }
