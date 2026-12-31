@@ -34,6 +34,12 @@ actor UsageIndexer {
         return try store().usage(for: AgentKind.allCases).filter { !$0.sessionsLastActive.isEmpty || opened.contains($0.agent) }
     }
 
+    /// Notes what an agent said about its plan. Returns the usage with it.
+    func add(_ report: LimitReport) throws -> [AgentUsage] {
+        try store().save(report)
+        return try currentUsage()
+    }
+
     /// Reads everything new. `onProgress` gets the fraction done and, about once a second,
     /// the usage so far.
     func scan(onProgress: @Sendable (Double, [AgentUsage]?) -> Void = { _, _ in }) throws -> [AgentUsage] {

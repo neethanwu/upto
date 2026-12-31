@@ -10,12 +10,14 @@ actor AgentWatcher {
     private var codex: CodexSessions
     private var grokBuild: GrokBuildSessions
     private let antigravity: AntigravitySessions
+    private let ownFolder: String
 
     init(home: String = FileManager.default.homeDirectoryForCurrentUser.path) {
         claudeCode = ClaudeCodeSessions(home: home)
         codex = CodexSessions(home: home)
         grokBuild = GrokBuildSessions(home: home)
         antigravity = AntigravitySessions(home: home)
+        ownFolder = AgentCommand.folder(home: home)
     }
 
     /// `withContext` also reads how full the sessions are, for which Claude Code's logs have to
@@ -27,6 +29,8 @@ actor AgentWatcher {
             sessions += codex.sessions(of: processes)
             sessions += grokBuild.sessions(of: processes)
             sessions += antigravity.sessions(of: processes)
+
+            sessions.removeAll { $0.folder == ownFolder } // started by upto to ask for the limits
 
             // An agent whose records can't be read is still worth showing.
             let known = Set(sessions.map(\.pid))

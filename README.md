@@ -19,7 +19,7 @@
 ## Features
 
 - **Agents** — every open session of your coding agents: which one waits for you, which are at work, and how full their context is. An orange dot in the menu bar and a notification tell you when one has waited for ten seconds; a click brings its window to the front
-- **Token usage** — tokens and sessions for each agent, for today or the last 3 to 30 days, and how much of your Codex plan is used
+- **Token usage** — tokens and sessions for each agent, for today or the last 3 to 30 days, and how much of your Claude, Codex or Antigravity plan is used
 - **Dev servers** — what is listening on which port, in which project and git branch, for how long, and which agent started it. Servers left running by agents that have quit are grouped, with one button to stop them all
 - **Service health** — a color-coded triangle in the menu bar (green/orange/red/gray), with the affected components listed per service and a notification when a service changes state
 - **Any status page** — Claude, OpenAI, xAI/Grok and Google/Gemini are built in; paste a Statuspage, RSS or Google Cloud status URL to add another
@@ -68,7 +68,7 @@ make release
 
 ## How It Works
 
-Everything about agents is read from what they keep on this Mac. Nothing is sent anywhere.
+Everything about agents is read from what they keep on this Mac. upto sends none of it anywhere, and goes online for two things only: the status pages, and the limits of your plan, for which it runs [the agent's own command](#plan-limits).
 
 ### Agents
 
@@ -114,8 +114,21 @@ Status pages are checked every 60 seconds. The menu bar icon shows the worst sta
 - The number next to an agent is **input + cache writes + output**. Cache reads are shown separately: agents re-read the whole conversation on every step, so including them would bury everything else.
 - Agents write the same response to disk several times. Each response is counted once, by its id.
 - Agents not opened in the last 30 days are left out.
-- Codex reports its plan's limits after every request. The other agents don't store theirs on disk.
 - Counts are kept in `~/.upto/cache/usage.sqlite` for 32 days. Deleting that file makes upto read the history again.
+
+### Plan limits
+
+| Agent | Read from |
+| --- | --- |
+| Claude Code | `cachedUsageUtilization` in `~/.claude.json`, which `claude -p "/usage"` brings up to date |
+| Codex | The session files. Codex notes its limits there after every request |
+| Antigravity | `agy usage --json` |
+| Grok Build | Not shown yet: `grok usage` doesn't answer for every account |
+
+- These commands ask their own service with the login the agent already has. They don't start a conversation or use up any of your plan. upto never sees the login.
+- They run only while the Usage tab is open, at most every 15 minutes, or when you press refresh.
+- A limit for some models only, such as Claude's weekly one for a single model, appears once it is in use.
+- Claude Code documents neither the command nor the file. Should they change, its limits disappear and everything else keeps working.
 
 ## Checks
 
@@ -136,7 +149,7 @@ UpTo/
 ├── Providers/        # Status page parsers
 ├── Services/         # Listening processes, git branches
 ├── Support/          # Polling, notifications
-├── Usage/            # Session file readers, parsers and the usage index
+├── Usage/            # Session file readers, parsers, the usage index and plan limits
 ├── Views/            # Popover
 └── Utilities/        # Colors, menu bar icon
 Vendor/CZstd/         # zstd decoder, for the session files Codex compresses

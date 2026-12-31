@@ -29,8 +29,8 @@ struct UsageRowView: View {
 
             Reveal(isOpen: isExpanded) {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !usage.limits.isEmpty {
-                        VStack(spacing: 12) { ForEach(usage.limits, id: \.minutes) { LimitView(limit: $0) } }
+                    if !usage.shownLimits.isEmpty {
+                        VStack(spacing: 12) { ForEach(usage.shownLimits, id: \.self) { LimitView(limit: $0) } }
                     }
                     UsageDetailView(
                         buckets: usage.buckets(in: range),
@@ -62,7 +62,7 @@ struct UsageRowView: View {
                 Text(limit.used, format: .percent.precision(.fractionLength(0)))
                     .font(.data)
                     .foregroundStyle(Color.attention(colorScheme))
-                    .help("\(limit.name), \(limit.resetDescription)")
+                    .help(limit.description)
                     .opacity(isExpanded ? 0 : 1)
             }
 
@@ -100,7 +100,7 @@ private struct LimitView: View {
                 Text(limit.used, format: .percent.precision(.fractionLength(0)))
                     .monospaced()
                     .foregroundStyle(limit.isNearlyUsedUp ? Color.attention(colorScheme) : .primary)
-                Text(" · \(limit.resetDescription)")
+                if let reset = limit.resetDescription { Text(" · \(reset)") }
             }
             .font(.rowDetail)
             .foregroundStyle(.secondary)
@@ -112,10 +112,13 @@ private struct LimitView: View {
 }
 
 extension UsageLimit {
-    /// "resets 14:30" today, "resets Mon" within a week, "resets Jan 12" after that.
-    var resetDescription: String { resetDescription(now: Date(), calendar: .current) }
+    var description: String { [name, resetDescription].compactMap { $0 }.joined(separator: ", ") }
 
-    func resetDescription(now: Date, calendar: Calendar) -> String {
+    /// "resets 14:30" today, "resets Mon" within a week, "resets Jan 12" after that.
+    var resetDescription: String? { resetDescription(now: Date(), calendar: .current) }
+
+    func resetDescription(now: Date, calendar: Calendar) -> String? {
+        guard let resetsAt else { return nil }
         let format: Date.FormatStyle = if calendar.isDate(resetsAt, inSameDayAs: now) {
             .dateTime.hour().minute()
         } else if resetsAt.timeIntervalSince(now) < 6 * 86_400 {

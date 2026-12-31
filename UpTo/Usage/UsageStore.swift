@@ -108,23 +108,26 @@ final class UsageStore {
                     ON CONFLICT (time) DO UPDATE SET tokens = max(tokens, excluded.tokens)
                     """, [.integer(compaction.timestamp), .integer(compaction.tokens)])
             }
-            if let report = records.limits {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = .sortedKeys
-                try database.run("""
-                    INSERT INTO limits VALUES (?1, ?2, ?3)
-                    ON CONFLICT (agent) DO UPDATE SET time = excluded.time, json = excluded.json
-                    WHERE (excluded.time, excluded.json) > (time, json)
-                    """, [
-                        .integer(Int64(report.agent.rawValue)), .integer(report.timestamp),
-                        .text(String(decoding: try encoder.encode(report.limits), as: UTF8.self)),
-                    ])
-            }
+            if let report = records.limits { try save(report) }
             try database.run("INSERT OR REPLACE INTO files VALUES (?1, ?2, ?3, ?4, ?5, ?6)", [
                 .text(path), .integer(cursor.inode), .integer(cursor.size), .integer(cursor.modified),
                 .integer(cursor.offset), .integer(cursor.fingerprint),
             ])
         }
+    }
+
+    /// Keeps the newest report of each agent, in whatever order they arrive.
+    func save(_ report: LimitReport) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try database.run("""
+            INSERT INTO limits VALUES (?1, ?2, ?3)
+            ON CONFLICT (agent) DO UPDATE SET time = excluded.time, json = excluded.json
+            WHERE (excluded.time, excluded.json) > (time, json)
+            """, [
+                .integer(Int64(report.agent.rawValue)), .integer(report.timestamp),
+                .text(String(decoding: try encoder.encode(report.limits), as: UTF8.self)),
+            ])
     }
 
     /// The size at which Claude Code has to compact. It compacts earlier when it finds a quiet
@@ -194,7 +197,7 @@ final class UsageStore {
             guard let agent = AgentKind(rawValue: Int(row.integer(0))) else { return }
             // Once a limit has started again, the old figure means nothing.
             limits[agent] = try? JSONDecoder().decode([UsageLimit].self, from: Data(row.text(1).utf8))
-                .filter { $0.resetsAt > now }
+                .filter { $0.resetsAt.map { $0 > now } ?? true }
         }
         return agents.map {
             AgentUsage(

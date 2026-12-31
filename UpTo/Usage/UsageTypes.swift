@@ -61,18 +61,22 @@ struct SessionRecords {
 }
 
 /// A share of a plan that is used up over some period and then starts again.
-struct UsageLimit: Codable, Equatable, Sendable {
+struct UsageLimit: Codable, Hashable, Sendable {
     /// 0 to 1.
     let used: Double
     let minutes: Int
-    let resetsAt: Date
+    /// Not known for a period that hasn't begun, as nothing was used yet.
+    let resetsAt: Date?
+    /// The models it is for, if not all of them.
+    var scope: String?
 
     var name: String {
-        switch minutes {
+        let period = switch minutes {
         case 10_080: "Weekly limit"
         case let minutes where minutes % 1440 == 0: "\(minutes / 1440)-day limit"
         default: "\(minutes / 60)-hour limit"
         }
+        return scope.map { "\(period) · \($0)" } ?? period
     }
 
     var isNearlyUsedUp: Bool { used >= 0.8 }
@@ -96,6 +100,9 @@ struct AgentUsage: Equatable, Sendable, Identifiable {
     let sessionsLastActive: [Date]
     /// What the agent last reported about its plan, shortest period first.
     var limits: [UsageLimit] = []
+
+    /// Leaves out the limits of models that aren't used, other than the agent's main ones.
+    var shownLimits: [UsageLimit] { limits.filter { $0.used > 0 || $0.scope == limits[0].scope } }
 
     var id: Int { agent.id }
 
