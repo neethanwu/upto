@@ -23,13 +23,12 @@ enum HealthStatus: String, Codable, Comparable {
     }
 }
 
-struct ComponentStatus: Codable, Identifiable {
-    var id = UUID()
+struct ComponentStatus: Codable, Equatable {
     let name: String
     let status: HealthStatus
 }
 
-struct MonitoredService: Codable, Identifiable {
+struct MonitoredService: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var url: String
@@ -39,6 +38,11 @@ struct MonitoredService: Codable, Identifiable {
     var components: [ComponentStatus] = []
     var lastChecked: Date?
     var statusPageURL: String
+
+    /// Names of the parts that are not working, for services that report parts.
+    var affectedComponents: [String] {
+        components.filter { $0.status == .degraded || $0.status == .majorOutage }.map(\.name)
+    }
 
     enum ProviderType: String, Codable {
         case atlassian

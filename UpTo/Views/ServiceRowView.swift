@@ -8,14 +8,12 @@ struct ServiceRowView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
-    @State private var isPulsing = false
     @State private var appeared = false
-    @State private var justRefreshed = false
 
     private var statusColor: Color {
         switch service.overallStatus {
         case .operational: .statusGreen(colorScheme)
-        case .degraded: .orange
+        case .degraded: .statusOrange
         case .majorOutage: .destructiveRed(colorScheme)
         case .unknown: .gray
         }
@@ -23,19 +21,7 @@ struct ServiceRowView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            // Status dot with pulse + refresh flash
-            Circle()
-                .fill(statusColor)
-                .frame(width: 6, height: 6)
-                .scaleEffect(isPulsing ? 1.35 : 1.0)
-                .scaleEffect(justRefreshed ? 1.8 : 1.0)
-                .opacity(isPulsing ? 0.7 : 1.0)
-                .animation(
-                    .easeInOut(duration: 1.2).repeatForever(autoreverses: true),
-                    value: isPulsing
-                )
-                .animation(.easeOut(duration: 0.3), value: service.overallStatus)
-                .animation(.easeOut(duration: 0.4), value: justRefreshed)
+            StatusDot(color: statusColor)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -50,10 +36,12 @@ struct ServiceRowView: View {
                         .animation(.easeOut(duration: 0.3), value: service.overallStatus)
                 }
 
-                Text(shortURL(service.statusPageURL))
+                Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(subtitle)
             }
 
             Spacer()
@@ -85,18 +73,16 @@ struct ServiceRowView: View {
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 4)
         .onAppear {
-            isPulsing = true
             withAnimation(.easeOut(duration: 0.3).delay(Double(staggerIndex) * 0.05)) {
                 appeared = true
             }
         }
-        // Brief dot flash when data refreshes
-        .onChange(of: service.lastChecked) { _, _ in
-            justRefreshed = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                justRefreshed = false
-            }
-        }
+    }
+
+    /// What is broken, if anything is; otherwise where the status comes from.
+    private var subtitle: String {
+        let affected = service.affectedComponents
+        return affected.isEmpty ? shortURL(service.statusPageURL) : affected.joined(separator: ", ")
     }
 
     private func shortURL(_ urlString: String) -> String {

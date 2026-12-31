@@ -78,52 +78,41 @@ struct AddServiceView: View {
         errorMessage = nil
 
         Task {
-            let service = await detectAndCreateService(urlString)
-            await MainActor.run {
+            if let service = await Self.detectService(at: urlString) {
                 monitor.addService(service)
-                isAdding = false
                 urlText = ""
-                withAnimation { isShowing = false }
+                withAnimation(Timing.stateChange) { isShowing = false }
+            } else {
+                errorMessage = "No supported status feed found at this address"
             }
+            isAdding = false
         }
     }
 
-    private func detectAndCreateService(_ urlString: String) async -> MonitoredService {
-        let base = urlString.hasSuffix("/") ? urlString : "\(urlString)/"
-
-        if let url = URL(string: "\(base)api/v2/summary.json"),
-           let (data, response) = try? await URLSession.shared.data(from: url),
-           let http = response as? HTTPURLResponse,
-           (200...299).contains(http.statusCode),
-           let result = try? AtlassianProvider().parseStatus(from: data, url: url) {
+    /// Tries the address as a Statuspage site, then as an RSS feed.
+    private static func detectService(at address: String) async -> MonitoredService? {
+        let base = address.hasSuffix("/") ? String(address.dropLast()) : address
+        let candidates: [(String, MonitoredService.ProviderType, StatusProvider)] = [
+            (base + "/api/v2/summary.json", .atlassian, AtlassianProvider()),
+            (address, .xaiRSS, RSSProvider()),
+            (base + "/feed.xml", .xaiRSS, RSSProvider()),
+            (base + "/history.rss", .xaiRSS, RSSProvider()),
+        ]
+        for (dataURL, type, provider) in candidates {
+            guard let url = URL(string: dataURL),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let result = try? provider.parseStatus(from: data, url: url)
+            else { continue }
             return MonitoredService(
                 name: result.serviceName,
-                url: urlString,
-                dataURL: "\(base)api/v2/summary.json",
-                providerType: .atlassian,
-                statusPageURL: result.statusPageURL
+                url: address,
+                dataURL: dataURL,
+                providerType: type,
+                statusPageURL: type == .atlassian ? result.statusPageURL : address
             )
         }
-
-        if let url = URL(string: "\(base)feed.xml"),
-           let (data, _) = try? await URLSession.shared.data(from: url),
-           String(data: data, encoding: .utf8)?.contains("<rss") == true {
-            return MonitoredService(
-                name: "Custom",
-                url: urlString,
-                dataURL: "\(base)feed.xml",
-                providerType: .xaiRSS,
-                statusPageURL: urlString
-            )
-        }
-
-        return MonitoredService(
-            name: "Custom",
-            url: urlString,
-            dataURL: urlString,
-            providerType: .htmlFallback,
-            statusPageURL: urlString
-        )
+        return nil
     }
 }
 

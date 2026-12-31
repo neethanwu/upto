@@ -60,6 +60,7 @@ struct StatusPopoverView: View {
 
     /// Each monitor works at full pace only while its own tab is on screen.
     private func updateMonitors() {
+        monitor.setVisible(isVisible && selectedTab == .services)
         serverMonitor.setVisible(isVisible && selectedTab == .servers)
     }
 
@@ -167,7 +168,7 @@ struct StatusPopoverView: View {
                     ForEach(Array(monitor.services.enumerated()), id: \.element.id) { index, service in
                         ServiceRowView(service: service, onDelete: {
                             withAnimation(.easeOut(duration: 0.2)) {
-                                monitor.removeService(at: IndexSet(integer: index))
+                                monitor.removeService(id: service.id)
                             }
                         }, staggerIndex: index)
                     }
