@@ -19,18 +19,19 @@ struct UsageRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(Timing.stateChange) { isExpanded.toggle() }
+                isExpanded.toggle()
             } label: {
                 summary
             }
             .buttonStyle(.plain)
-            .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
+            .rowHighlight(isHovering)
             .onHover { isHovering = $0 }
-            .animation(Timing.hover, value: isHovering)
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(usage.limits, id: \.minutes) { LimitView(limit: $0) }
+                VStack(alignment: .leading, spacing: 18) {
+                    if !usage.limits.isEmpty {
+                        VStack(spacing: 12) { ForEach(usage.limits, id: \.minutes) { LimitView(limit: $0) } }
+                    }
                     UsageDetailView(
                         buckets: usage.buckets(in: range),
                         totals: totals,
@@ -39,21 +40,19 @@ struct UsageRowView: View {
                     )
                 }
                 .padding(.horizontal, Spacing.rowH)
-                .padding(.top, 2)
-                .padding(.bottom, 14)
-                .transition(.opacity)
+                .padding(.top, 6)
+                .padding(.bottom, 16)
             }
         }
-        .clipped()
     }
 
     private var summary: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.gap) {
             AgentLogo(agent: usage.agent)
-                .frame(width: 18, height: 18)
+                .frame(width: Spacing.logo, height: Spacing.logo)
 
             Text(usage.agent.name)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.rowTitle)
                 .lineLimit(1)
 
             Spacer()
@@ -61,24 +60,21 @@ struct UsageRowView: View {
             // Only the limit closest to its end, and only when that is near.
             if !isExpanded, let limit = usage.limits.filter(\.isNearlyUsedUp).max(by: { $0.used < $1.used }) {
                 Text(limit.used, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.data)
                     .foregroundStyle(Color.attention(colorScheme))
                     .help("\(limit.name), \(limit.resetDescription)")
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(CompactNumberFormatter.format(totals.headline))
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .font(.total)
                     .foregroundStyle(totals.isZero ? .tertiary : .primary)
                 Text("tokens")
-                    .font(.system(size: 10))
+                    .font(.small)
                     .foregroundStyle(.secondary)
             }
 
-            Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            Chevron(isOpen: isExpanded)
         }
         .padding(.vertical, Spacing.rowV)
         .padding(.horizontal, Spacing.rowH)
@@ -96,7 +92,7 @@ private struct LimitView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             HStack(spacing: 0) {
                 Text(limit.name)
                 Spacer()
@@ -105,10 +101,10 @@ private struct LimitView: View {
                     .foregroundStyle(limit.isNearlyUsedUp ? Color.attention(colorScheme) : .primary)
                 Text(" · \(limit.resetDescription)")
             }
-            .font(.system(size: 11))
+            .font(.rowDetail)
             .foregroundStyle(.secondary)
             Meter(value: limit.used, isAlarming: limit.isNearlyUsedUp)
-                .frame(height: 4)
+                .frame(height: 5)
         }
         .accessibilityElement(children: .combine)
     }
@@ -149,15 +145,15 @@ private struct UsageDetailView: View {
     var body: some View {
         if totals.isZero {
             Text("No usage in this period")
-                .font(.system(size: 11))
+                .font(.rowDetail)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 40)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 caption
                 UsageBars(buckets: buckets, hovered: $hovered)
-                    .frame(height: 64)
-                figures
+                    .frame(height: 72)
+                figures.padding(.top, 4)
             }
         }
     }
@@ -170,7 +166,7 @@ private struct UsageDetailView: View {
                 .monospacedDigit()
                 .opacity(hovered == nil ? 1 : 0)
         }
-        .font(.system(size: 10))
+        .font(.small)
         .foregroundStyle(.secondary)
     }
 
@@ -205,15 +201,15 @@ private struct Figure: View {
     let color: Color?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
                 if let color { Circle().fill(color).frame(width: 6, height: 6) }
                 Text(label)
-                    .font(.system(size: 10))
+                    .font(.small)
                     .foregroundStyle(.secondary)
             }
             Text(CompactNumberFormatter.format(value))
-                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .font(.figure)
         }
         .accessibilityElement(children: .combine)
     }
@@ -279,7 +275,7 @@ private struct Bars: Shape {
 
         var path = Path()
         for (index, bucket) in buckets.enumerated() where isIncluded(index) {
-            let left = rect.minX + slot * CGFloat(index) + (slot - width) / 2
+            let left = rect.minX + (rect.width - width) * CGFloat(index) / CGFloat(max(buckets.count - 1, 1))
             let total = bucket.tokens.headline
             guard total > 0 else {
                 if part == .empty { path.addRect(CGRect(x: left, y: rect.maxY - 1, width: width, height: 1)) }

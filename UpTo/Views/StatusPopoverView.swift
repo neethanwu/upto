@@ -27,19 +27,12 @@ struct StatusPopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             tabBar
-            Divider().opacity(0.5).padding(.horizontal, 14)
-
-            ZStack {
-                switch selection.tab {
-                case .agents: AgentListView(monitor: agentMonitor).transition(.opacity)
-                case .usage: UsageListView(monitor: usageMonitor, range: selection.range).transition(.opacity)
-                case .servers: ServerListView(monitor: serverMonitor).transition(.opacity)
-                case .status: serviceContent.transition(.opacity)
-                }
+            switch selection.tab {
+            case .agents: AgentListView(monitor: agentMonitor)
+            case .usage: UsageListView(monitor: usageMonitor, range: selection.range)
+            case .servers: ServerListView(monitor: serverMonitor)
+            case .status: serviceContent
             }
-            .animation(.easeOut(duration: 0.2), value: selection.tab)
-
-            Divider().opacity(0.5).padding(.horizontal, 14)
             footer
         }
         .frame(width: Spacing.popoverWidth)
@@ -55,26 +48,27 @@ struct StatusPopoverView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            HStack(spacing: 5) {
+            HStack(spacing: 8) {
                 LogoMark()
-                    .frame(width: 24, height: 18)
+                    .frame(width: 20, height: 20)
                 Text("upto")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.brand)
             }
 
             Spacer()
 
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 if selection.tab == .status, let lastChecked = monitor.lastRefreshTime {
                     TimelineView(.everyMinute) { _ in
                         Text(relativeTime(lastChecked))
-                            .font(.system(size: 10))
+                            .font(.small)
                             .foregroundStyle(.secondary)
+                            .padding(.trailing, 4)
                     }
                 }
 
                 HeaderButton {
-                    withAnimation(.linear(duration: 0.5)) {
+                    withAnimation(Timing.refreshSpin) {
                         refreshAngle += 360
                     }
                     switch selection.tab {
@@ -89,7 +83,7 @@ struct StatusPopoverView: View {
                     }
                 } label: {
                     RefreshIcon()
-                        .frame(width: 13, height: 13)
+                        .frame(width: 14, height: 14)
                         .rotationEffect(.degrees(refreshAngle))
                 }
 
@@ -97,50 +91,28 @@ struct StatusPopoverView: View {
                     NSApp.terminate(nil)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                 }
             }
+            .padding(.trailing, -8) // the cross, not its button, ends where the rows end
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Spacing.rowH)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
     // MARK: - Tab Bar
 
     private var tabBar: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 20) {
             ForEach(PopoverTab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        selection.tab = tab
-                    }
-                } label: {
-                    VStack(spacing: 4) {
-                        HStack(spacing: 5) {
-                            Text(tab.rawValue)
-                                .font(.system(size: 12, weight: selection.tab == tab ? .semibold : .regular))
-                                .foregroundStyle(selection.tab == tab ? .primary : .secondary)
-
-                            if tab == .agents, agentMonitor.waitingCount > 0 {
-                                Text("\(agentMonitor.waitingCount)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .frame(minWidth: 15, minHeight: 15)
-                                    .background(Color.statusOrange, in: Capsule())
-                                    .accessibilityLabel("\(agentMonitor.waitingCount) waiting")
-                            }
-                        }
-
-                        Rectangle()
-                            .fill(selection.tab == tab ? Color.primary : .clear)
-                            .frame(height: 1.5)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
+                TabButton(
+                    title: tab.rawValue, badge: tab == .agents ? agentMonitor.waitingCount : 0,
+                    isActive: selection.tab == tab
+                ) { selection.tab = tab }
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Spacing.rowH)
         .padding(.bottom, 6)
     }
 
@@ -149,25 +121,14 @@ struct StatusPopoverView: View {
     @ViewBuilder
     private var serviceContent: some View {
         if monitor.services.isEmpty {
-            emptyState(title: "No services", subtitle: "Add a status page to monitor")
+            EmptyStateView(title: "No services", subtitle: "Add a status page to monitor")
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(monitor.services.enumerated()), id: \.element.id) { index, service in
-                        ServiceRowView(service: service, onDelete: {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                monitor.removeService(id: service.id)
-                            }
-                        }, staggerIndex: index)
-                    }
+            RowList {
+                ForEach(monitor.services) { service in
+                    ServiceRowView(service: service, onDelete: { monitor.removeService(id: service.id) })
                 }
             }
-            .frame(maxHeight: 380)
         }
-    }
-
-    private func emptyState(title: String, subtitle: String) -> EmptyStateView {
-        EmptyStateView(title: title, subtitle: subtitle)
     }
 
     // MARK: - Footer (adapts per tab)
@@ -177,18 +138,18 @@ struct StatusPopoverView: View {
             switch selection.tab {
             case .status:
                 // Add Service button
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
                     Text("Add Service")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.action)
                     Spacer()
                 }
                 .foregroundStyle(.secondary)
                 .opacity(showingAddForm ? 0 : 1)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    withAnimation(Timing.stateChange) {
                         showingAddForm = true
                     }
                 }
@@ -199,12 +160,10 @@ struct StatusPopoverView: View {
                     .allowsHitTesting(showingAddForm)
 
             case .servers:
-                HStack(spacing: 5) {
-                    Text(serverCountText)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
+                Text(serverCountText)
+                    .font(.rowDetail)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
             case .usage:
                 usageFooter
@@ -212,31 +171,29 @@ struct StatusPopoverView: View {
             case .agents:
                 Toggle(isOn: Bindable(agentMonitor).alertsEnabled) {
                     Text("Alert me when an agent needs me")
-                        .font(.system(size: 11))
+                        .font(.rowDetail)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .tint(.accentBlue(colorScheme))
             }
         }
         .frame(height: 32)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .animation(.easeOut(duration: 0.2), value: showingAddForm)
+        .padding(.horizontal, Spacing.rowH)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var usageFooter: some View {
         HStack(spacing: 0) {
             ForEach(UsageRange.options, id: \.self) { range in
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        selection.range = range
-                    }
+                    selection.range = range
                 } label: {
                     Text(range.label)
-                        .font(.system(size: 11, weight: selection.range == range ? .semibold : .regular))
+                        .font(.system(size: 12, weight: selection.range == range ? .semibold : .regular))
                         .foregroundStyle(selection.range == range ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -283,6 +240,51 @@ struct StatusPopoverView: View {
         if days == 1 { return "yesterday" }
         if days < 30 { return "\(days)d ago" }
         return Self.shortDateFormatter.string(from: date)
+    }
+}
+
+// MARK: - Tab
+
+private struct TabButton: View {
+    let title: String
+    let badge: Int
+    let isActive: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                // As wide as when active, so choosing a tab moves none of the others.
+                Text(title).font(.tab(isActive: true)).hidden()
+                    .overlay {
+                        Text(title)
+                            .font(.tab(isActive: isActive))
+                            .foregroundStyle(isActive || isHovering ? .primary : .secondary)
+                            .fixedSize()
+                    }
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Color.statusOrange, in: Capsule())
+                        .accessibilityLabel("\(badge) waiting")
+                }
+            }
+            .frame(height: 28)
+            .overlay(alignment: .bottom) {
+                if isActive { Capsule().fill(.primary).frame(height: 2) }
+            }
+            .padding(.horizontal, 10) // the gaps between tabs belong to them
+            .contentShape(Rectangle())
+            .padding(.horizontal, -10)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .animation(Timing.hover, value: isHovering)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 

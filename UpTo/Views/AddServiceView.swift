@@ -21,7 +21,7 @@ struct AddServiceView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 6)
+                        RoundedRectangle(cornerRadius: Radius.input)
                             .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04))
                     )
                     .onSubmit { addService() }
@@ -49,7 +49,7 @@ struct AddServiceView: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 10))
+                    .font(.small)
                     .foregroundStyle(.red)
             }
         }

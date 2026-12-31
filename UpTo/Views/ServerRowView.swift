@@ -4,45 +4,43 @@ struct ServerRowView: View {
     let server: DevServer
     let onOpen: () -> Void
     let onStop: () -> Void
-    var staggerIndex: Int = 0
     var now: Date = Date()
 
     @State private var isHovering = false
     @State private var isStopping = false
-    @State private var appeared = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Port column (68pt fixed)
-            HStack(spacing: 6) {
+        HStack(spacing: Spacing.gap) {
+            // Wide enough for five digits, so the names line up.
+            HStack(spacing: 8) {
                 StatusDot(color: server.isLeftBehind ? .statusOrange : .statusGreen(colorScheme))
 
                 Text(":\(String(server.port))")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .font(.port)
                     .tracking(-0.3)
             }
-            .frame(width: 68, alignment: .leading)
+            .frame(width: 76, alignment: .leading)
 
             // Info column
             VStack(alignment: .leading, spacing: 2) {
                 Text(server.projectName)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.rowTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if server.gitBranch != nil || server.startedBy != nil {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         if let agent = server.startedBy {
                             AgentLogo(agent: agent)
-                                .frame(width: 11, height: 11)
+                                .frame(width: 13, height: 13)
                                 .help("Started by \(agent.name)")
                         } else {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(.system(size: 10, weight: .medium))
                         }
                         Text(server.gitBranch ?? server.startedBy?.name ?? "")
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.smallData)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -55,41 +53,26 @@ struct ServerRowView: View {
             // Right column: uptime or actions
             ZStack(alignment: .trailing) {
                 Text(TimeFormatter.format(now.timeIntervalSince(server.startTime)))
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.data)
                     .foregroundStyle(.secondary)
                     .opacity(isHovering ? 0 : 1)
 
                 HStack(spacing: 3) {
                     ServerActionButton(label: "Stop", style: .stop) {
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            isStopping = true
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            onStop()
-                        }
+                        withAnimation(Timing.stateChange) { isStopping = true } completion: { onStop() }
                     }
                     ServerActionButton(label: "Open", style: .open, action: onOpen)
                 }
                 .opacity(isHovering ? 1 : 0)
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
-        // Stopping: slide left + fade out
-        .opacity(isStopping ? 0 : 1.0)
-        .offset(x: isStopping ? -20 : 0)
+        .padding(.vertical, Spacing.rowV)
+        .padding(.horizontal, Spacing.rowH)
+        .rowHighlight(isHovering)
+        .opacity(isStopping ? 0 : 1)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: isHovering)
         .onHover { isHovering = $0 }
-        // Staggered entrance
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 4)
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.3).delay(Double(staggerIndex) * 0.05)) {
-                appeared = true
-            }
-        }
     }
 }
 
@@ -118,7 +101,7 @@ private struct ServerActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 11))
+                .font(.rowDetail)
                 .foregroundStyle(isHovering ? hoverColor : .secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -126,7 +109,7 @@ private struct ServerActionButton: View {
                     isHovering
                         ? hoverColor.opacity(colorScheme == .dark ? 0.1 : 0.06)
                         : .clear,
-                    in: RoundedRectangle(cornerRadius: 5)
+                    in: RoundedRectangle(cornerRadius: Radius.action)
                 )
         }
         .buttonStyle(.plain)

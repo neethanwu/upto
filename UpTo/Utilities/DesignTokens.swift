@@ -38,26 +38,53 @@ extension Color {
     }
 }
 
+// MARK: - Type
+
+/// Every text in the popover uses one of these. Nothing is smaller than 11 points.
+extension Font {
+    static let brand = Font.system(size: 15, weight: .bold)
+    static func tab(isActive: Bool) -> Font { .system(size: 13, weight: isActive ? .semibold : .regular) }
+    /// The name of a project, agent or service: what a row is about.
+    static let rowTitle = Font.system(size: 14, weight: .semibold)
+    /// What there is to say about it.
+    static let rowDetail = Font.system(size: 12)
+    static let action = Font.system(size: 12, weight: .medium)
+    /// Captions and labels inside something already open.
+    static let small = Font.system(size: 11)
+
+    /// Monospaced text is always data.
+    static let port = Font.system(size: 16, weight: .semibold, design: .monospaced)
+    static let figure = Font.system(size: 16, weight: .medium, design: .monospaced)
+    static let total = Font.system(size: 14, weight: .medium, design: .monospaced)
+    static let data = Font.system(size: 12, design: .monospaced)
+    static let smallData = Font.system(size: 11, design: .monospaced)
+}
+
 // MARK: - Spacing
 
 enum Spacing {
-    static let rowH: CGFloat = 14
-    static let rowV: CGFloat = 10
-    static let headerV: CGFloat = 12
-    static let emptyStateV: CGFloat = 24
-    static let contentMaxHeight: CGFloat = 380
-    static let popoverWidth: CGFloat = 320
+    static let popoverWidth: CGFloat = 340
+    static let contentMaxHeight: CGFloat = 420
+    /// From the popover's edge to its content, on every tab.
+    static let rowH: CGFloat = 16
+    static let rowV: CGFloat = 9
+    /// Between a row's logo and its text.
+    static let gap: CGFloat = 12
+    static let logo: CGFloat = 22
+    static let emptyStateV: CGFloat = 28
 }
 
 // MARK: - Corner Radius
 
 enum Radius {
-    static let action: CGFloat = 5
+    static let row: CGFloat = 8
+    static let action: CGFloat = 6
     static let input: CGFloat = 6
 }
 
 // MARK: - Animation
 
+/// Nothing that changes the popover's height is animated: the window would have to chase it.
 enum Timing {
     static let hover: Animation = .easeOut(duration: 0.15)
     static let stateChange: Animation = .easeOut(duration: 0.2)
@@ -65,6 +92,59 @@ enum Timing {
 }
 
 // MARK: - Reusable Components
+
+/// The rows of a tab. Scrolls when there are too many, and only then has a line at the bottom,
+/// where rows disappear under it.
+struct RowList<Rows: View>: View {
+    @ViewBuilder let rows: Rows
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) { rows }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: Spacing.contentMaxHeight)
+        .overlay(alignment: .bottom) {
+            if height > Spacing.contentMaxHeight { Rectangle().fill(.primary.opacity(0.1)).frame(height: 1) }
+        }
+    }
+}
+
+extension View {
+    /// A row's highlight while the pointer is over it, rounded and clear of the popover's edges.
+    func rowHighlight(_ isHovering: Bool) -> some View { modifier(RowHighlight(isHovering: isHovering)) }
+}
+
+private struct RowHighlight: ViewModifier {
+    let isHovering: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                    .fill(isHovering ? Color.hoverBackground(colorScheme) : .clear)
+                    .padding(.horizontal, 6)
+            }
+            .animation(Timing.hover, value: isHovering)
+    }
+}
+
+/// Points right, or down once `isOpen`.
+struct Chevron: View {
+    let isOpen: Bool
+
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(isOpen ? 90 : 0))
+            .animation(Timing.hover, value: isOpen)
+            .frame(width: 10)
+    }
+}
 
 /// A thin bar showing how much of something is used. Grey until there is reason to look.
 struct Meter: View {
@@ -89,10 +169,10 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.rowTitle)
                 .foregroundStyle(.secondary)
             Text(subtitle)
-                .font(.system(size: 11))
+                .font(.rowDetail)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }

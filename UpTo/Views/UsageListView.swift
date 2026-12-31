@@ -14,15 +14,11 @@ struct UsageListView: View {
                     subtitle: "Coding agents appear here once used"
                 )
             } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(monitor.agents) { UsageRowView(usage: $0, range: range) }
-                    }
+                RowList {
+                    ForEach(monitor.agents) { UsageRowView(usage: $0, range: range) }
                 }
-                .frame(maxHeight: Spacing.contentMaxHeight)
             }
         }
-        .animation(Timing.stateChange, value: monitor.progress == nil)
     }
 }
 
@@ -39,7 +35,7 @@ private struct IndexingBar: View {
             Text(progress, format: .percent.precision(.fractionLength(0)))
                 .monospacedDigit()
         }
-        .font(.system(size: 10))
+        .font(.small)
         .foregroundStyle(.secondary)
         .padding(.horizontal, Spacing.rowH)
         .padding(.top, Spacing.rowV)

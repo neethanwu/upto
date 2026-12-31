@@ -3,12 +3,10 @@ import SwiftUI
 struct ServiceRowView: View {
     let service: MonitoredService
     let onDelete: () -> Void
-    var staggerIndex: Int = 0
 
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
-    @State private var appeared = false
 
     private var statusColor: Color {
         switch service.overallStatus {
@@ -20,23 +18,23 @@ struct ServiceRowView: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: Spacing.gap) {
             StatusDot(color: statusColor)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(service.name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.rowTitle)
                         .foregroundStyle(.primary)
 
                     Text(service.overallStatus.label)
-                        .font(.system(size: 10))
-                        .foregroundStyle(statusColor.opacity(0.8))
+                        .font(.rowDetail)
+                        .foregroundStyle(service.overallStatus == .degraded ? .attention(colorScheme) : statusColor)
                         .animation(.easeOut(duration: 0.3), value: service.overallStatus)
                 }
 
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .font(.rowDetail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -61,21 +59,10 @@ struct ServiceRowView: View {
             .animation(.easeOut(duration: 0.15), value: isHovering)
         }
         .contentShape(Rectangle())
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(
-            isHovering ? Color.hoverBackground(colorScheme) : .clear
-        )
+        .padding(.vertical, Spacing.rowV)
+        .padding(.horizontal, Spacing.rowH)
+        .rowHighlight(isHovering)
         .onHover { isHovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: isHovering)
-        // Staggered entrance
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 4)
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.3).delay(Double(staggerIndex) * 0.05)) {
-                appeared = true
-            }
-        }
     }
 
     /// What is broken, if anything is; otherwise where the status comes from.
@@ -116,7 +103,7 @@ private struct RowActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 11))
+                .font(.rowDetail)
                 .foregroundStyle(isHovering ? hoverColor : .secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -124,7 +111,7 @@ private struct RowActionButton: View {
                     isHovering
                         ? hoverColor.opacity(colorScheme == .dark ? 0.1 : 0.06)
                         : .clear,
-                    in: RoundedRectangle(cornerRadius: 5)
+                    in: RoundedRectangle(cornerRadius: Radius.action)
                 )
         }
         .buttonStyle(.plain)

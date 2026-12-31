@@ -14,17 +14,13 @@ struct AgentListView: View {
             EmptyStateView(title: "No agents open", subtitle: "Sessions of your coding agents appear here")
         } else {
             TimelineView(.periodic(from: .now, by: 20)) { timeline in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(monitor.active) { row($0, now: timeline.date) }
-                        if !monitor.idle.isEmpty {
-                            IdleHeader(count: monitor.idle.count, isExpanded: $showsIdle)
-                            if showsIdle { ForEach(monitor.idle) { row($0, now: timeline.date) } }
-                        }
+                RowList {
+                    ForEach(monitor.active) { row($0, now: timeline.date) }
+                    if !monitor.idle.isEmpty {
+                        IdleHeader(count: monitor.idle.count, isExpanded: $showsIdle)
+                        if showsIdle { ForEach(monitor.idle) { row($0, now: timeline.date) } }
                     }
-                    .animation(Timing.stateChange, value: monitor.active.map(\.id))
                 }
-                .frame(maxHeight: Spacing.contentMaxHeight)
             }
         }
     }
@@ -38,29 +34,24 @@ private struct IdleHeader: View {
     let count: Int
     @Binding var isExpanded: Bool
     @State private var isHovering = false
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button {
-            withAnimation(Timing.stateChange) { isExpanded.toggle() }
+            isExpanded.toggle()
         } label: {
-            HStack(spacing: 10) {
-                Circle().fill(.secondary).frame(width: 6, height: 6).frame(width: 20)
-                Text("\(count) idle").font(.system(size: 12)).foregroundStyle(.secondary)
+            HStack(spacing: Spacing.gap) {
+                Circle().fill(.tertiary).frame(width: 6, height: 6).frame(width: Spacing.logo)
+                Text("\(count) idle").font(.rowDetail).foregroundStyle(.secondary)
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                Chevron(isOpen: isExpanded)
             }
             .padding(.horizontal, Spacing.rowH)
             .padding(.vertical, Spacing.rowV)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
+        .rowHighlight(isHovering)
         .onHover { isHovering = $0 }
-        .animation(Timing.hover, value: isHovering)
         .accessibilityHint(isExpanded ? "Hides idle sessions" : "Shows idle sessions")
     }
 }
@@ -75,38 +66,37 @@ struct AgentRowView: View {
 
     var body: some View {
         Button(action: onShow) {
-            HStack(spacing: 10) {
+            HStack(spacing: Spacing.gap) {
                 AgentLogo(agent: session.agent)
-                    .frame(width: 20, height: 20)
+                    .frame(width: Spacing.logo, height: Spacing.logo)
                     .clipShape(CornerGap(size: presence == nil ? 0 : 9), style: FillStyle(eoFill: true))
                     .overlay(alignment: .bottomTrailing) {
                         if let presence { StatusDot(color: presence).padding(1.5).offset(x: 3, y: 3) }
                     }
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(session.project)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.rowTitle)
                     Text(session.title ?? session.agent.name)
-                        .font(.system(size: 11))
+                        .font(.rowDetail)
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 3) {
                     status
                     if let context = session.context { ContextGauge(context: context) }
                 }
                 .fixedSize()
             }
             .padding(.horizontal, Spacing.rowH)
-            .padding(.vertical, 8)
+            .padding(.vertical, Spacing.rowV)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(isHovering ? Color.hoverBackground(colorScheme) : .clear)
+        .rowHighlight(isHovering)
         .onHover { isHovering = $0 }
-        .animation(Timing.hover, value: isHovering)
         .help(session.folder ?? session.agent.name)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenDescription)
@@ -129,11 +119,11 @@ struct AgentRowView: View {
     private var status: some View {
         if session.state == .needsYou {
             Text(["Needs you", age].compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 11, weight: .medium))
+                .font(.action)
                 .foregroundStyle(Color.attention(colorScheme))
         } else if let age {
             Text(age)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.data)
                 .foregroundStyle(.secondary)
         }
     }
@@ -167,16 +157,16 @@ private struct ContextGauge: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if let fraction = context.fraction {
                 Meter(value: fraction, isAlarming: context.isNearlyFull)
-                    .frame(width: 28, height: 3)
+                    .frame(width: 32, height: 4)
                 Text(fraction, format: .percent.precision(.fractionLength(0)))
             } else {
                 Text(CompactNumberFormatter.format(context.tokens))
             }
         }
-        .font(.system(size: 10, design: .monospaced))
+        .font(.smallData)
         .foregroundStyle(context.isNearlyFull ? Color.attention(colorScheme) : .secondary)
         .help(help)
     }
