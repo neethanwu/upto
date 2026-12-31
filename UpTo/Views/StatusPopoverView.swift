@@ -5,7 +5,7 @@ enum PopoverTab: String, CaseIterable {
     case agents = "Agents"
     case usage = "Usage"
     case servers = "Servers"
-    case services = "Services"
+    case status = "Status"
 }
 
 /// What was last looked at. Kept outside the popover, which starts afresh every time it opens.
@@ -34,7 +34,7 @@ struct StatusPopoverView: View {
                 case .agents: AgentListView(monitor: agentMonitor).transition(.opacity)
                 case .usage: UsageListView(monitor: usageMonitor, range: selection.range).transition(.opacity)
                 case .servers: ServerListView(monitor: serverMonitor).transition(.opacity)
-                case .services: serviceContent.transition(.opacity)
+                case .status: serviceContent.transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: selection.tab)
@@ -65,7 +65,7 @@ struct StatusPopoverView: View {
             Spacer()
 
             HStack(spacing: 4) {
-                if selection.tab == .services, let lastChecked = monitor.lastRefreshTime {
+                if selection.tab == .status, let lastChecked = monitor.lastRefreshTime {
                     TimelineView(.everyMinute) { _ in
                         Text(relativeTime(lastChecked))
                             .font(.system(size: 10))
@@ -80,7 +80,7 @@ struct StatusPopoverView: View {
                     switch selection.tab {
                     case .agents:
                         agentMonitor.refresh()
-                    case .services:
+                    case .status:
                         monitor.refresh()
                     case .servers:
                         serverMonitor.refresh()
@@ -175,7 +175,7 @@ struct StatusPopoverView: View {
     private var footer: some View {
         ZStack {
             switch selection.tab {
-            case .services:
+            case .status:
                 // Add Service button
                 HStack(spacing: 5) {
                     Image(systemName: "plus")

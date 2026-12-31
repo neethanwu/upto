@@ -18,7 +18,7 @@ struct Monitors {
 
     /// Each monitor works at full pace only while its own tab is on screen.
     func show(_ tab: PopoverTab?) {
-        services.setVisible(tab == .services)
+        services.setVisible(tab == .status)
         servers.setVisible(tab == .servers)
         usage.setVisible(tab == .usage)
         agents.setVisible(tab == .agents)
