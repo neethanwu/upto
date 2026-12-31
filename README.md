@@ -7,7 +7,7 @@
 <h1 align="center">upto</h1>
 
 <p align="center">
-  macOS menu bar app that monitors the health of your favourite services.
+  macOS menu bar app for AI service health, local dev servers, and coding agent token usage.
 </p>
 
 <p align="center">
@@ -18,16 +18,12 @@
 
 ## Features
 
-- **Status at a glance** — color-coded triangle in your menu bar (green/orange/red/gray)
-- **Multi-provider** — supports Atlassian Statuspage, RSS feeds, and Google Cloud status
-- **Default services** — ships with Claude, OpenAI, xAI/Grok, and Google/Gemini
-- **Add any service** — paste a status page URL and upto auto-detects the provider
-- **Component breakdown** — see individual component status for each service
-- **Hover actions** — open status page or remove a service on hover
-- **Pulse indicator** — breathing status dot for each monitored service
-- **Notifications** — subtle alerts when a service changes state
-- **Light & dark mode** — follows system appearance
-- **60s polling** — automatic refresh with manual refresh button
+- **Service health** — a color-coded triangle in the menu bar (green/orange/red/gray), with the affected components listed per service and a notification when a service changes state
+- **Any status page** — Claude, OpenAI, xAI/Grok and Google/Gemini are built in; paste a Statuspage, RSS or Google Cloud status URL to add another
+- **Dev servers** — what is listening on which port, in which project and git branch, for how long, with open and stop buttons
+- **Agent token usage** — tokens and sessions for each coding agent, for today or the last 3 to 30 days
+- **Light and dark mode** — follows the system
+- **Light on resources** — polls slowly while the popover is closed, and reads only what is new
 
 ## Install
 
@@ -65,34 +61,58 @@ make release
 
 ## How It Works
 
-upto polls status page APIs every 60 seconds and aggregates health across all monitored services. Each provider type has a dedicated parser:
+### Service health
 
-- **Atlassian Statuspage** — fetches `/api/v2/summary.json` (Claude, OpenAI, GitHub, etc.)
-- **RSS feeds** — parses XML feeds for incident status (xAI/Grok)
-- **Google Cloud** — filters `/incidents.json` for Gemini/Vertex AI products
+Status pages are checked every 60 seconds. The menu bar icon shows the worst status of all services.
 
-The menu bar icon reflects the worst status across all services. Notifications fire on state transitions.
+- **Atlassian Statuspage** — `/api/v2/summary.json` (Claude, OpenAI, GitHub, etc.)
+- **RSS feeds** — open and resolved incidents (xAI/Grok)
+- **Google Cloud** — `/incidents.json`, filtered for Gemini and Vertex AI
+
+### Token usage
+
+upto reads the session files the agents keep on this Mac. Nothing is sent anywhere.
+
+| Agent | Read from | Notes |
+| --- | --- | --- |
+| Claude Code | `~/.claude/projects`, `~/.config/claude/projects` | Includes subagents |
+| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | Needs a Codex version that writes `token_usage_record`. First seen in 0.153.4; sessions from 0.147 and older are not counted |
+| Antigravity | `~/.gemini/antigravity/conversations`, `~/.gemini/antigravity-cli/conversations` | |
+| Grok Build | `~/.grok/sessions`, `~/.grok/agent-host/sessions` | Written from its documented format; not yet tested on real sessions |
+
+- The number next to an agent is **input + cache writes + output**. Cache reads are shown separately: agents re-read the whole conversation on every step, so including them would bury everything else.
+- Agents write the same response to disk several times. Each response is counted once, by its id.
+- Counts are kept in `~/.upto/cache/usage.sqlite` for 32 days. Deleting that file makes upto read the history again.
+
+## Checks
+
+```bash
+make test     # unit tests
+make verify   # TLA+ models, needs Java 11+
+```
+
+`formal/` holds two TLA+ models. `UsageIndex` covers counting while files are being written, compressed or rewritten, and while upto crashes or scans twice at once: no response is counted above its true size, and every line still in the file ends up counted. `RefreshGate` covers refreshes: one at a time, and no request lost. The `Broken_*.cfg` configurations each remove one safeguard and must fail. The unit tests replay the same steps against the Swift code, because a model says nothing about the code by itself.
 
 ## Project Structure
 
 ```
 UpTo/
-├── UpToApp.swift                  # App entry, MenuBarExtra setup
-├── Models/
-│   ├── ServiceStatus.swift        # HealthStatus, MonitoredService, ProviderType
-│   └── StatusMonitor.swift        # Observable poller, notifications, persistence
-├── Providers/
-│   ├── StatusProvider.swift       # Provider protocol
-│   ├── AtlassianProvider.swift    # Atlassian Statuspage JSON parser
-│   ├── XAIProvider.swift          # RSS/XML feed parser
-│   └── GoogleCloudProvider.swift  # Google Cloud incidents parser
-├── Views/
-│   ├── StatusPopoverView.swift    # Main popover layout, header, footer
-│   ├── ServiceRowView.swift       # Service row with hover actions
-│   └── AddServiceView.swift       # Inline URL input with auto-detection
-└── Utilities/
-    └── MenuBarIcon.swift          # Color-coded triangle icon renderer
+├── UpToApp.swift     # App entry, menu bar item
+├── Models/           # Observable state: services, dev servers, usage
+├── Providers/        # Status page parsers
+├── Services/         # Listening processes, git branches
+├── Support/          # Polling
+├── Usage/            # Session file readers, parsers and the usage index
+├── Views/            # Popover
+└── Utilities/        # Colors, menu bar icon
+Vendor/CZstd/         # zstd decoder, for the session files Codex compresses
+formal/               # TLA+ models
+Tests/
 ```
+
+## Credits
+
+Agent logos are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and belong to their owners. Decompression is [zstd](https://github.com/facebook/zstd) (BSD).
 
 ## License
 
