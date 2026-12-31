@@ -39,6 +39,7 @@ final class MenuBarController {
         item.button?.target = self
         item.button?.action = #selector(toggle)
         item.button?.sendAction(on: .leftMouseDown)
+        monitors.agents.onShow = { [weak self] in self?.close() }
         updateIcon()
         followTab()
     }

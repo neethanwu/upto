@@ -79,6 +79,8 @@ Everything about agents is read from what they keep on this Mac. Nothing is sent
 ² Written from the agent's file format and tested on samples, not yet on real sessions. Reports are welcome.
 
 - Claude Code doesn't say how large a conversation may get. upto compares with the largest size at which it compacted one in the past week, so the percentage only appears after that has happened.
+- Clicking a session brings its app to the front, and in the Rex terminal its tab and pane as well. macOS asks once whether upto may control Rex. In other apps you still have to find the tab yourself. A session inside a detached tmux has no window to show.
+- To find that window, upto reads the variables listed in [`SessionWindow.swift`](UpTo/Agents/SessionWindow.swift) from the session's environment.
 - To tell which agent started a server, upto looks for variables such as `CLAUDECODE` in the server's environment. It reads the variables listed in [`ProcessOrigin.swift`](UpTo/Agents/ProcessOrigin.swift) and no others.
 - A server counts as left running when the session that started it has ended or, if the agent doesn't name its session, when no process of that agent is old enough to have started it.
 

@@ -9,6 +9,11 @@ final class ProcessTableTests: XCTestCase {
         XCTAssertFalse(ProcessTable.isDevServer("ControlCenter"))
     }
 
+    func testParents() {
+        XCTAssertEqual(ProcessTable.withParents(getpid()).prefix(2), [getpid(), getppid()])
+        XCTAssertNotNil(ProcessTable.path(of: getpid()))
+    }
+
     func testAGroupWithAnAgentInItIsNotKilled() {
         XCTAssertTrue(ProcessTable.canTerminateGroup(of: ["npm", "sh", "node"]))
         XCTAssertFalse(ProcessTable.canTerminateGroup(of: ["claude", "zsh", "node"]))

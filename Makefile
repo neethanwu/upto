@@ -37,7 +37,7 @@ bundle: build
 # ── Sign ───────────────────────────────────────────────
 
 sign: bundle
-	codesign --force --options runtime --sign "$(SIGN_IDENTITY)" $(BUNDLE_DIR)
+	codesign --force --options runtime --entitlements SupportFiles/$(BUNDLE_NAME).entitlements --sign "$(SIGN_IDENTITY)" $(BUNDLE_DIR)
 	@echo "Signed: $(BUNDLE_DIR)"
 
 # ── Notarize .app ─────────────────────────────────────
@@ -90,7 +90,7 @@ release: build bundle sign notarize-app dmg notarize-dmg
 # ── Dev ────────────────────────────────────────────────
 
 run: bundle
-	codesign --force --sign - $(BUNDLE_DIR)
+	codesign --force --entitlements SupportFiles/$(BUNDLE_NAME).entitlements --sign - $(BUNDLE_DIR)
 	open $(BUNDLE_DIR)
 
 # ── Clean ──────────────────────────────────────────────

@@ -78,6 +78,29 @@ enum ProcessTable {
 
     static func startTime(of pid: Int32) -> Date? { facts(of: pid)?.startedAt }
 
+    /// The process itself, its parent, the parent of that, and so on.
+    static func withParents(_ pid: Int32) -> [Int32] {
+        var pids = [pid]
+        while pids.count < 20, let parent = parent(of: pids.last!), parent > 1 { pids.append(parent) }
+        return pids
+    }
+
+    /// Terminals start shells through `login`, which belongs to root. `facts` are kept from us
+    /// for such a process, but the short form isn't.
+    private static func parent(of pid: Int32) -> Int32? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return Int32(bitPattern: info.pbsi_ppid)
+    }
+
+    /// The program a process runs.
+    static func path(of pid: Int32) -> String? {
+        withUnsafeTemporaryAllocation(of: CChar.self, capacity: 4 * Int(MAXPATHLEN)) { buffer in
+            proc_pidpath(pid, buffer.baseAddress, UInt32(buffer.count)) > 0 ? String(cString: buffer.baseAddress!) : nil
+        }
+    }
+
     struct Launch {
         var arguments: [String] = []
         var environment: [String: String] = [:]

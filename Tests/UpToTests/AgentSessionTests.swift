@@ -196,6 +196,40 @@ final class OtherSessionTests: XCTestCase {
     }
 }
 
+final class SessionWindowTests: XCTestCase {
+    func testFindsAPaneInAnyRexSession() throws {
+        func session(_ id: String, active: Int, tabs: [[String]]) -> String {
+            let windows = tabs.enumerated().map { index, blocks in
+                let layers = blocks.map { #"{"kind":"tiled","blocks":[{"block_id":"\#($0)"}]}"# }
+                return #"{"window_id":"\#(id)\#(index)","layers":[\#(layers.joined(separator: ","))]}"#
+            }
+            return #"{"session_id":"\#(id)","active_window_id":"\#(id)\#(active)","windows":[\#(windows.joined(separator: ","))]}"#
+        }
+        let folder = try TemporaryFolder(), rex = folder.path + "/rex"
+        try Data("""
+            #!/bin/sh
+            case "$*" in
+            *" ls --json") echo '{"sessions":[{"session_id":"one"},{"session_id":"gone"},{"session_id":"two"}]}';;
+            *" session inspect one --json") echo '\(session("one", active: 0, tabs: [["a"], ["b"]]))';;
+            *" session inspect two --json") echo '\(session("two", active: 2, tabs: [["c", "floating"], ["d"], ["e"]]))';;
+            *) echo not found >&2; exit 1;;
+            esac
+            """.utf8).write(to: URL(fileURLWithPath: rex))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rex)
+
+        func place(_ block: String) -> String? {
+            let session = RexTerminal(command: rex).session(of: block)
+            return session.map { "\($0.session_id) \($0.steps(to: block)!)" }
+        }
+        XCTAssertEqual(place("a"), "one 0")
+        XCTAssertEqual(place("b"), "one 1")
+        XCTAssertEqual(place("floating"), "two -2")
+        XCTAssertEqual(place("e"), "two 0")
+        XCTAssertNil(place("closed"))
+        XCTAssertNil(RexTerminal(command: folder.path + "/missing").session(of: "a"))
+    }
+}
+
 final class AgentAlertTests: XCTestCase {
     private func session(_ state: AgentSession.State, since: Date?) -> AgentSession {
         AgentSession(agent: .claudeCode, sessionID: "s", pid: 1, folder: nil, title: nil, state: state, since: since)

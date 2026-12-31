@@ -1,5 +1,4 @@
 import AppKit
-import Foundation
 import Observation
 
 @MainActor
@@ -16,6 +15,9 @@ final class AgentMonitor {
         didSet { UserDefaults.standard.set(alertsEnabled, forKey: Self.alertsKey) }
     }
     private static let alertsKey = "alertWhenAgentNeedsYou"
+
+    /// Called once a session's window is in front.
+    @ObservationIgnored var onShow: () -> Void = {}
 
     @ObservationIgnored private let watcher = AgentWatcher()
     @ObservationIgnored private let compactionSize: () async -> Int64?
@@ -70,18 +72,8 @@ final class AgentMonitor {
         if let session = (active + idle).first(where: { $0.id == id }) { show(session) }
     }
 
-    /// Activates the app the session runs in: the terminal, editor or desktop app that started
-    /// it. Finds none if the session runs inside something like tmux.
-    @discardableResult
-    func show(_ session: AgentSession) -> Bool {
-        var pid = session.pid
-        for _ in 0..<20 where pid > 1 {
-            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular {
-                return app.activate()
-            }
-            guard let parent = ProcessTable.facts(of: pid)?.parent else { break }
-            pid = parent
-        }
-        return false
+    /// Finds no window if the session runs inside something like a detached tmux.
+    func show(_ session: AgentSession) {
+        Task { await SessionWindow.show(pid: session.pid) ? onShow() : NSSound.beep() }
     }
 }
