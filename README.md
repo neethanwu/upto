@@ -7,7 +7,7 @@
 <h1 align="center">upto</h1>
 
 <p align="center">
-  macOS menu bar app for AI service health, local dev servers, and coding agent token usage.
+  macOS menu bar app for coding agents: which one needs you, what they use, the servers they start, and the services they depend on.
 </p>
 
 <p align="center">
@@ -18,10 +18,11 @@
 
 ## Features
 
+- **Agents** — every open session of your coding agents: which one waits for you, which are at work, and how full their context is. An orange dot in the menu bar and a notification tell you when one has waited for ten seconds; a click brings its window to the front
+- **Token usage** — tokens and sessions for each agent, for today or the last 3 to 30 days, and how much of your Codex plan is used
+- **Dev servers** — what is listening on which port, in which project and git branch, for how long, and which agent started it. Servers left running by agents that have quit are grouped, with one button to stop them all
 - **Service health** — a color-coded triangle in the menu bar (green/orange/red/gray), with the affected components listed per service and a notification when a service changes state
 - **Any status page** — Claude, OpenAI, xAI/Grok and Google/Gemini are built in; paste a Statuspage, RSS or Google Cloud status URL to add another
-- **Dev servers** — what is listening on which port, in which project and git branch, for how long, with open and stop buttons
-- **Agent token usage** — tokens and sessions for each coding agent, for today or the last 3 to 30 days
 - **Light and dark mode** — follows the system
 - **Light on resources** — polls slowly while the popover is closed, and reads only what is new
 
@@ -61,6 +62,26 @@ make release
 
 ## How It Works
 
+Everything about agents is read from what they keep on this Mac. Nothing is sent anywhere.
+
+### Agents
+
+| Agent | Open sessions | Working or waiting | Context | Tokens |
+| --- | :-: | :-: | :-: | :-: |
+| Claude Code | ✓ | ✓ | ✓ | ✓ |
+| Codex | ✓ | ✓ ¹ | ✓ | ✓ |
+| Grok Build | ✓ | ✓ ² | ✓ ² | ✓ ² |
+| Antigravity | ✓ | ✓ ² | | ✓ |
+| OpenCode, Copilot CLI, Gemini CLI, Pi | ✓ | | | ✓ ² |
+| Cursor CLI, Amp | ✓ | | | |
+
+¹ Codex doesn't record that it is asking for approval, so it shows as working then. Its questions do show as waiting.<br>
+² Written from the agent's file format and tested on samples, not yet on real sessions. Reports are welcome.
+
+- Claude Code doesn't say how large a conversation may get. upto compares with the largest size at which it compacted one in the past week, so the percentage only appears after that has happened.
+- To tell which agent started a server, upto looks for variables such as `CLAUDECODE` in the server's environment. It reads the variables listed in [`ProcessOrigin.swift`](UpTo/Agents/ProcessOrigin.swift) and no others.
+- A server counts as left running when the session that started it has ended or, if the agent doesn't name its session, when no process of that agent is old enough to have started it.
+
 ### Service health
 
 Status pages are checked every 60 seconds. The menu bar icon shows the worst status of all services.
@@ -71,17 +92,21 @@ Status pages are checked every 60 seconds. The menu bar icon shows the worst sta
 
 ### Token usage
 
-upto reads the session files the agents keep on this Mac. Nothing is sent anywhere.
-
 | Agent | Read from | Notes |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects`, `~/.config/claude/projects` | Includes subagents |
 | Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | Needs a Codex version that writes `token_usage_record`. First seen in 0.153.4; sessions from 0.147 and older are not counted |
 | Antigravity | `~/.gemini/antigravity/conversations`, `~/.gemini/antigravity-cli/conversations` | |
-| Grok Build | `~/.grok/sessions`, `~/.grok/agent-host/sessions` | Written from its documented format; not yet tested on real sessions |
+| Grok Build | `~/.grok/sessions`, `~/.grok/agent-host/sessions` | |
+| OpenCode | `~/.local/share/opencode/opencode*.db` | Version 1.2 and later |
+| Copilot CLI | `~/.copilot/session-state` | Needs a version that writes `session.usage_record` |
+| Gemini CLI | `~/.gemini/tmp/*/chats` | |
+| Pi | `~/.pi/agent/sessions` | |
 
 - The number next to an agent is **input + cache writes + output**. Cache reads are shown separately: agents re-read the whole conversation on every step, so including them would bury everything else.
 - Agents write the same response to disk several times. Each response is counted once, by its id.
+- Agents not used in the last 30 days are left out.
+- Codex reports its plan's limits after every request. The other agents don't store theirs on disk.
 - Counts are kept in `~/.upto/cache/usage.sqlite` for 32 days. Deleting that file makes upto read the history again.
 
 ## Checks
@@ -98,10 +123,11 @@ make verify   # TLA+ models, needs Java 11+
 ```
 UpTo/
 ├── UpToApp.swift     # App entry, menu bar item
-├── Models/           # Observable state: services, dev servers, usage
+├── Agents/           # Open sessions, alerts, who started a process
+├── Models/           # Observable state: agents, usage, dev servers, services
 ├── Providers/        # Status page parsers
 ├── Services/         # Listening processes, git branches
-├── Support/          # Polling
+├── Support/          # Polling, notifications
 ├── Usage/            # Session file readers, parsers and the usage index
 ├── Views/            # Popover
 └── Utilities/        # Colors, menu bar icon
