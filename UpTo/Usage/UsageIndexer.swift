@@ -69,9 +69,6 @@ actor UsageIndexer {
         if !changed.isEmpty || cursors.count != found.count {
             try store.prune(before: Int64(cutoff.timeIntervalSince1970), keeping: Set(found.map(\.path)))
         }
-        // The first index and large archives need big buffers. The allocator keeps freed ones for
-        // reuse, which would hold on to about 100 MB until the next launch.
-        if totalBytes > Self.bytesPerCommit { malloc_zone_pressure_relief(nil, 0) }
         return try currentUsage()
     }
 

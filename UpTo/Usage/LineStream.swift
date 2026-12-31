@@ -60,7 +60,7 @@ final class LineStream {
     /// A finished archive has no writer left, so its last line counts even without a newline.
     /// In a live file an unterminated line is still being written and must be left for later.
     private let returnsUnterminatedTail: Bool
-    private var buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: LineStream.chunk, alignment: 16)
+    private var buffer = Pages.allocate(LineStream.chunk)
     private var lineStart = 0
     private var searchFrom = 0
     private var filled = 0
@@ -72,7 +72,7 @@ final class LineStream {
         self.returnsUnterminatedTail = returnsUnterminatedTail
     }
 
-    deinit { buffer.deallocate() }
+    deinit { Pages.free(buffer) }
 
     /// The next line without its newline. The bytes are only valid until the next call.
     func next() throws -> UnsafeRawBufferPointer? {
@@ -116,15 +116,27 @@ final class LineStream {
         searchFrom = filled
 
         if filled == buffer.count {
-            let larger = UnsafeMutableRawBufferPointer.allocate(byteCount: buffer.count * 2, alignment: 16)
+            let larger = Pages.allocate(buffer.count * 2)
             memcpy(larger.baseAddress!, buffer.baseAddress!, filled)
-            buffer.deallocate()
+            Pages.free(buffer)
             buffer = larger
         }
         let count = try source.read(into: UnsafeMutableRawBufferPointer(rebasing: buffer[filled...]))
         filled += count
         atEnd = count == 0
     }
+}
+
+/// Memory straight from the kernel. `malloc` keeps large blocks for reuse after they are freed,
+/// which left the app about 100 MB larger after its first index.
+private enum Pages {
+    static func allocate(_ size: Int) -> UnsafeMutableRawBufferPointer {
+        let pages = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0)
+        guard let pages, pages != MAP_FAILED else { fatalError("out of memory") }
+        return UnsafeMutableRawBufferPointer(start: pages, count: size)
+    }
+
+    static func free(_ buffer: UnsafeMutableRawBufferPointer) { munmap(buffer.baseAddress, buffer.count) }
 }
 
 extension UnsafeRawBufferPointer {
