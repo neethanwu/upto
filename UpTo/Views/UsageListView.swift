@@ -11,7 +11,7 @@ struct UsageListView: View {
             if monitor.agents.isEmpty {
                 EmptyStateView(
                     title: "No usage yet",
-                    subtitle: "Claude Code, Codex, Antigravity, and Grok Build appear here once used"
+                    subtitle: "Coding agents appear here once used"
                 )
             } else {
                 ScrollView {

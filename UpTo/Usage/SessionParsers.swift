@@ -219,6 +219,123 @@ enum GrokBuildParser {
     }
 }
 
+/// Copilot CLI: `~/.copilot/session-state/<session>/events.jsonl`, one record per request.
+enum CopilotParser {
+    private struct Record: Decodable {
+        struct Payload: Decodable { let usage: Usage }
+        struct Usage: Decodable {
+            let inputTokens: Int64?
+            let outputTokens: Int64?
+            let cacheReadTokens: Int64?
+            let cacheWriteTokens: Int64?
+        }
+        let id: String
+        let timestamp: String
+        let data: Payload
+    }
+
+    static func event(from line: UnsafeRawBufferPointer, session: String) -> UsageEvent? {
+        guard line.contains("\"session.usage_record\""), let record = line.decode(Record.self),
+              let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+        // `inputTokens` is the whole prompt; the two cache figures are parts of it.
+        let usage = record.data.usage
+        let input = usage.inputTokens ?? 0
+        let cacheRead = min(usage.cacheReadTokens ?? 0, input)
+        let cacheWrite = min(usage.cacheWriteTokens ?? 0, input - cacheRead)
+        let tokens = TokenCounts(
+            input: input - cacheRead - cacheWrite, cacheWrite: cacheWrite, cacheRead: cacheRead,
+            output: usage.outputTokens ?? 0
+        )
+        guard !tokens.isZero else { return nil }
+        return UsageEvent(
+            key: StableHash.of("copilot", session, record.id), agent: .copilot,
+            session: StableHash.of("copilot", session), timestamp: timestamp, tokens: tokens
+        )
+    }
+}
+
+/// Gemini CLI: `~/.gemini/tmp/<project>/chats/`, a line per message, or in older versions one
+/// JSON document per session. A message is written again when more is known about it.
+enum GeminiCLIParser {
+    private struct Message: Decodable {
+        struct Tokens: Decodable {
+            let input: Int64?
+            let cached: Int64?
+            let output: Int64?
+            let thoughts: Int64?
+            let tool: Int64?
+        }
+        let id: String?
+        let timestamp: String?
+        let tokens: Tokens?
+    }
+
+    static func event(from line: UnsafeRawBufferPointer, session: String) -> UsageEvent? {
+        guard line.contains("\"tokens\":") else { return nil }
+        return line.decode(Message.self).flatMap { event(from: $0, session: session) }
+    }
+
+    static func events(fromDocument data: Data, session: String) -> [UsageEvent] {
+        struct Document: Decodable { let messages: [Message] }
+        let document = try? JSONDecoder().decode(Document.self, from: data)
+        return document?.messages.compactMap { event(from: $0, session: session) } ?? []
+    }
+
+    private static func event(from message: Message, session: String) -> UsageEvent? {
+        guard let id = message.id, let usage = message.tokens,
+              let timestamp = message.timestamp.flatMap(Timestamp.seconds)
+        else { return nil }
+        // `input` is the whole prompt including what was cached. Thoughts and the prompts of
+        // tools are counted apart from the rest.
+        let input = usage.input ?? 0
+        let cacheRead = min(usage.cached ?? 0, input)
+        let tokens = TokenCounts(
+            input: input - cacheRead + (usage.tool ?? 0), cacheRead: cacheRead,
+            output: (usage.output ?? 0) + (usage.thoughts ?? 0)
+        )
+        guard !tokens.isZero else { return nil }
+        return UsageEvent(
+            key: StableHash.of("gemini", id), agent: .geminiCLI,
+            session: StableHash.of("gemini", session), timestamp: timestamp, tokens: tokens
+        )
+    }
+}
+
+/// Pi: `~/.pi/agent/sessions/<project>/<session>.jsonl`. The figures don't overlap. A forked
+/// session starts with a copy of its parent's records, under the same ids and times.
+enum PiParser {
+    private struct Record: Decodable {
+        struct Message: Decodable { let usage: Usage? }
+        struct Usage: Decodable {
+            let input: Int64?
+            let output: Int64?
+            let cacheRead: Int64?
+            let cacheWrite: Int64?
+        }
+        let id: String
+        let timestamp: String
+        let message: Message?
+        /// On summaries, which are requests of their own.
+        let usage: Usage?
+    }
+
+    static func event(from line: UnsafeRawBufferPointer, session: String) -> UsageEvent? {
+        guard line.contains("\"usage\":"), let record = line.decode(Record.self),
+              let usage = record.message?.usage ?? record.usage, let timestamp = Timestamp.seconds(record.timestamp)
+        else { return nil }
+        let tokens = TokenCounts(
+            input: usage.input ?? 0, cacheWrite: usage.cacheWrite ?? 0, cacheRead: usage.cacheRead ?? 0,
+            output: usage.output ?? 0
+        )
+        guard !tokens.isZero else { return nil }
+        return UsageEvent(
+            key: StableHash.of("pi", record.id, record.timestamp), agent: .pi,
+            session: StableHash.of("pi", session), timestamp: timestamp, tokens: tokens
+        )
+    }
+}
+
 /// ISO 8601 to seconds since 1970. `ISO8601DateFormatter` is far slower, and this runs on
 /// every record of the first index.
 enum Timestamp {

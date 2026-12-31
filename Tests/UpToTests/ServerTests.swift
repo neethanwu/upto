@@ -58,6 +58,7 @@ final class ProcessOriginTests: XCTestCase {
 
     func testAgents() {
         XCTAssertNil(ProcessOrigin(environment: [:]))
+        XCTAssertEqual(ProcessOrigin(environment: ["OPENCODE": "1"]), ProcessOrigin(agent: .openCode))
         XCTAssertEqual(ProcessOrigin(environment: ["CLAUDECODE": "1", "CLAUDE_PID": "42"]), ProcessOrigin(agent: .claudeCode, pid: 42))
         // Codex started by Claude Code
         XCTAssertEqual(ProcessOrigin(environment: ["CLAUDECODE": "1", "CLAUDE_PID": "42", "CODEX_THREAD_ID": "t"]), ProcessOrigin(agent: .codex))
@@ -87,6 +88,9 @@ final class ProcessOriginTests: XCTestCase {
         XCTAssertNil(agent("node", "node", "server.js", "codex"))
         XCTAssertEqual(agent("agent", "/Users/a/.grok/bin/agent"), .grokBuild)
         XCTAssertNil(agent("agent", "agent"))
+        XCTAssertEqual(agent("node", "/Users/a/.local/bin/agent", "--use-system-ca", "/Users/a/.local/share/cursor-agent/versions/1/index.js"), .cursor)
+        XCTAssertEqual(agent("node", "node", "--no-warnings=DEP0040", "/opt/homebrew/bin/gemini", "chat"), .geminiCLI)
+        XCTAssertEqual(agent("node", "pi", ""), .pi, "it renames itself")
     }
 
     func testServerWhoseAgentQuit() async throws {

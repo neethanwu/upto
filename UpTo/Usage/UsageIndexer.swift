@@ -27,9 +27,10 @@ actor UsageIndexer {
         return folder + "/usage.sqlite"
     }
 
-    /// What the index holds now, without reading any session files.
+    /// What the index holds now, without reading any session files. Leaves out agents that
+    /// haven't been used lately.
     func currentUsage() throws -> [AgentUsage] {
-        try store().usage(for: files.installedAgents())
+        try store().usage(for: AgentKind.allCases).filter { !$0.sessionsLastActive.isEmpty }
     }
 
     /// Reads everything new. `onProgress` gets the fraction done and, about once a second,
@@ -122,6 +123,26 @@ actor UsageIndexer {
             let events = try AntigravityReader.events(path: file.path)
             cursor.offset = 0
             try store.commit(SessionRecords(responses: events.filter { $0.timestamp >= cutoff }), path: file.path, cursor: cursor)
+
+        case .openCodeDatabase:
+            let events = try OpenCodeReader.events(path: file.path, since: cutoff)
+            cursor.offset = 0
+            try store.commit(SessionRecords(responses: events), path: file.path, cursor: cursor)
+
+        case .copilotLines:
+            let session = ((file.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+            try readLines(file, saved, cutoff, store, { CopilotParser.event(from: $0, session: session) })
+
+        case .geminiLines:
+            try readLines(file, saved, cutoff, store, { GeminiCLIParser.event(from: $0, session: file.name) })
+
+        case .geminiDocument:
+            let data = try Data(contentsOf: URL(fileURLWithPath: file.path))
+            let events = GeminiCLIParser.events(fromDocument: data, session: file.name)
+            try store.commit(SessionRecords(responses: events.filter { $0.timestamp >= cutoff }), path: file.path, cursor: cursor)
+
+        case .piLines:
+            try readLines(file, saved, cutoff, store, { PiParser.event(from: $0, session: file.name) })
         }
     }
 

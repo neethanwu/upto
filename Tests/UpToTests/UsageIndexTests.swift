@@ -180,6 +180,87 @@ final class UsageIndexTests: XCTestCase {
         XCTAssertEqual(usage.sessionCount(in: UsageRange(days: 7)), 2)
     }
 
+    // MARK: - Agents
+
+    private func write(_ text: String, to path: String) throws {
+        let path = home.path + "/" + path
+        try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: URL(fileURLWithPath: path))
+    }
+
+    func testCopilotCLI() async throws {
+        func record(_ id: String, _ usage: String) -> String {
+            #"{"type":"session.usage_record","data":{"usage":{"model":"m",\#(usage),"cost":1.0}},"id":"\#(id)","timestamp":"\#(now())"}"# + "\n"
+        }
+        try write(
+            #"{"type":"user.message","data":{"content":"say \"session.usage_record\""},"id":"0","timestamp":"\#(now())"}"# + "\n"
+                + record("1", #""inputTokens":1000,"outputTokens":30,"cacheReadTokens":600,"cacheWriteTokens":300,"reasoningTokens":20"#)
+                + record("2", #""inputTokens":5,"outputTokens":1"#),
+            to: ".copilot/session-state/s1/events.jsonl"
+        )
+        let usage = try await makeIndexer().scan()
+        XCTAssertEqual(usage.map(\.agent), [.copilot], "agents without usage are left out")
+        XCTAssertEqual(total(usage, .copilot), TokenCounts(input: 105, cacheWrite: 300, cacheRead: 600, output: 31))
+    }
+
+    func testGeminiCLI() async throws {
+        func message(_ id: String, _ tokens: String?) -> String {
+            #"{"id":"\#(id)","timestamp":"\#(now())","type":"gemini","content":"hi"\#(tokens.map { #","tokens":{\#($0)}"# } ?? "")}"#
+        }
+        let first = message("a", #""input":100,"output":10,"cached":60,"thoughts":5,"tool":2,"total":117"#)
+        try write(
+            #"{"sessionId":"s1","kind":"main"}"# + "\n" + message("a", nil) + "\n" + first + "\n" + first + "\n",
+            to: ".gemini/tmp/project/chats/session-1.jsonl"
+        )
+        try write(
+            #"{"sessionId":"s2","messages":[{"id":"u","timestamp":"\#(now())","type":"user","content":"hi"},\#(message("b", #""input":7,"output":1,"cached":0"#))]}"#,
+            to: ".gemini/tmp/project/chats/session-2.json"
+        )
+        let usage = try await makeIndexer().scan()
+        XCTAssertEqual(total(usage, .geminiCLI), TokenCounts(input: 42 + 7, cacheRead: 60, output: 15 + 1))
+        XCTAssertEqual(usage[0].sessionsLastActive.count, 2)
+    }
+
+    func testPi() async throws {
+        let time = now()
+        func usage(_ input: Int) -> String {
+            #""usage":{"input":\#(input),"output":4,"cacheRead":50,"cacheWrite":6,"totalTokens":\#(input + 60),"cost":{"total":0.1}}"#
+        }
+        let reply = #"{"type":"message","id":"1a2b3c4d","parentId":null,"timestamp":"\#(time)","message":{"role":"assistant","content":[],\#(usage(3))}}"# + "\n"
+        try write(
+            #"{"type":"session","version":3,"id":"s1","timestamp":"\#(time)","cwd":"/work"}"# + "\n" + reply
+                + #"{"type":"compaction","id":"99999999","parentId":"1a2b3c4d","timestamp":"\#(time)","summary":"…",\#(usage(100))}"# + "\n",
+            to: ".pi/agent/sessions/--work--/1.jsonl"
+        )
+        try write(reply, to: ".pi/agent/sessions/--work--/fork.jsonl")
+        let total = total(try await makeIndexer().scan(), .pi)
+        XCTAssertEqual(total, TokenCounts(input: 103, cacheWrite: 12, cacheRead: 100, output: 8))
+    }
+
+    func testOpenCode() async throws {
+        let created = Int(Date().timeIntervalSince1970) * 1000
+        func data(_ offset: Int, input: Int, role: String = "assistant", isFinished: Bool = true) -> String {
+            let completed = isFinished ? ",\"completed\":\(created + offset + 500)" : ""
+            return #"{"role":"\#(role)","time":{"created":\#(created + offset)\#(completed)},"tokens":{"input":\#(input),"output":10,"reasoning":5,"cache":{"read":100,"write":20}}}"#
+        }
+        try write("", to: ".local/share/opencode/opencode.db")
+        let database = try SQLiteConnection(path: home.path + "/.local/share/opencode/opencode.db", flags: 0x6)
+        try database.execute("""
+            CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
+            CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT);
+            INSERT INTO message VALUES ('1', 's1', '\(data(0, input: 1, role: "user"))'), ('2', 's1', '\(data(1, input: 1))'),
+                ('3', 'a fork of s1', '\(data(1, input: 1))'), ('4', 's1', '\(data(2, input: 1000, isFinished: false))');
+            INSERT INTO session_message VALUES ('5', 's2', 'assistant', '\(data(3, input: 7))'), ('6', 's2', 'user', '\(data(4, input: 9))');
+            """)
+        let indexer = makeIndexer()
+        var total = total(try await indexer.scan(), .openCode)
+        XCTAssertEqual(total, TokenCounts(input: 8, cacheWrite: 40, cacheRead: 200, output: 30))
+
+        try database.execute("UPDATE message SET data = '\(data(2, input: 1000))', session_id = 's1 again' WHERE id = '4'")
+        total = self.total(try await indexer.scan(), .openCode)
+        XCTAssertEqual(total.input, 1008)
+    }
+
     // MARK: - Limits
 
     func testNewestLimitsWinInAnyOrderUntilTheyStartAgain() throws {

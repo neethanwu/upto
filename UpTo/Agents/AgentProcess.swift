@@ -21,12 +21,16 @@ struct AgentProcess: Equatable, Sendable {
     }
 
     /// `arguments` is only asked for when the name alone doesn't tell: agents written in
-    /// JavaScript run as "node" or "bun", and Grok Build also calls itself "agent".
+    /// JavaScript run as "node" or "bun", and two of them also call themselves "agent".
     static func agent(named name: String, arguments: () -> [String]) -> AgentKind? {
         if let agent = commands[name] { return agent }
         guard ["node", "bun", "agent"].contains(name) else { return nil }
-        for argument in arguments().prefix(2) {
+        // What it was started as, and the script it runs, which may follow some options for node.
+        let arguments = arguments()
+        let script = arguments.dropFirst().first { !$0.hasPrefix("-") }
+        for argument in [arguments.first, script].compactMap({ $0 }) {
             if argument.contains("/.grok/") { return .grokBuild }
+            if argument.contains("/cursor-agent/") { return .cursor }
             let command = ((argument as NSString).lastPathComponent as NSString).deletingPathExtension
             if let agent = commands[command] { return agent }
         }
@@ -38,5 +42,11 @@ struct AgentProcess: Equatable, Sendable {
         "codex": .codex,
         "agy": .antigravity,
         "grok": .grokBuild,
+        "opencode": .openCode,
+        "copilot": .copilot,
+        "gemini": .geminiCLI,
+        "pi": .pi,
+        "cursor-agent": .cursor,
+        "amp": .amp,
     ]
 }

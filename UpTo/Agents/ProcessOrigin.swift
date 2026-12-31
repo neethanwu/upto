@@ -11,12 +11,19 @@ struct ProcessOrigin: Equatable, Sendable {
         self.pid = pid
     }
 
-    /// Variables that only one agent sets. An agent started by another inherits the other's, so
-    /// the ones more often started by hand come last.
+    /// Variables that only one agent sets. An agent started by another inherits the other's, and
+    /// it is mostly Claude Code that starts others, so that comes last.
     private static let marks: [(variable: String, agent: AgentKind)] = [
         ("CODEX_THREAD_ID", .codex),
         ("ANTIGRAVITY_CONVERSATION_ID", .antigravity),
+        ("ANTIGRAVITY_AGENT", .antigravity),
         ("GROK_SESSION_ID", .grokBuild),
+        ("OPENCODE", .openCode),
+        ("COPILOT_CLI", .copilot),
+        ("GEMINI_CLI", .geminiCLI),
+        ("PI_CODING_AGENT", .pi),
+        ("CURSOR_AGENT", .cursor),
+        ("AMP_CURRENT_THREAD_ID", .amp),
         ("CLAUDECODE", .claudeCode),
     ]
     private static let claudePid = "CLAUDE_PID"

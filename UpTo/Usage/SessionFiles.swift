@@ -5,6 +5,7 @@ import Foundation
 struct SessionFile {
     enum Format {
         case claudeLines, codexLines, codexArchive, grokLedger, antigravityDatabase
+        case openCodeDatabase, copilotLines, geminiLines, geminiDocument, piLines
     }
 
     let path: String
@@ -13,6 +14,9 @@ struct SessionFile {
     let size: Int64
     /// Nanoseconds since 1970.
     let modified: Int64
+
+    /// Without the folder and the extension.
+    var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
 }
 
 /// Finds the session files of every supported agent.
@@ -28,19 +32,6 @@ struct SessionFiles {
         [home + "/.gemini/antigravity-cli/conversations", home + "/.gemini/antigravity/conversations"]
     }
 
-    /// Agents that have ever been used on this Mac, in display order.
-    func installedAgents() -> [AgentKind] {
-        AgentKind.allCases.filter { agent in
-            let folders = switch agent {
-            case .claudeCode: claude
-            case .codex: codex
-            case .grokBuild: grok
-            case .antigravity: antigravity
-            }
-            return folders.contains { access($0, F_OK) == 0 }
-        }
-    }
-
     /// Files modified since `cutoff`, most recent first, so today's numbers are ready first.
     func modified(since cutoff: Date) -> [SessionFile] {
         let oldest = Int64(cutoff.timeIntervalSince1970) * 1_000_000_000
@@ -52,6 +43,17 @@ struct SessionFiles {
                 inode: Int64(bitPattern: UInt64(info.st_ino)), size: Int64(info.st_size), modified: info.modified
             )
             if file.modified >= oldest { files.append(file) }
+        }
+
+        /// New rows land in a database's write-ahead log first; the main file changes later.
+        func addDatabase(_ path: String, _ format: SessionFile.Format, _ info: stat) {
+            var info = info
+            var log = stat()
+            if stat(path + "-wal", &log) == 0, log.st_size > 0 {
+                info.st_size += log.st_size
+                if log.modified > info.modified { info.st_mtimespec = log.st_mtimespec }
+            }
+            add(path, format, info)
         }
 
         for root in claude {
@@ -74,16 +76,26 @@ struct SessionFiles {
         }
         for root in antigravity {
             Self.walk(root) { path, info in
-                guard path.hasSuffix(".db") else { return }
-                // New rows land in the write-ahead log first; the main file changes later.
-                var info = info
-                var log = stat()
-                if stat(path + "-wal", &log) == 0, log.st_size > 0 {
-                    info.st_size += log.st_size
-                    if log.modified > info.modified { info.st_mtimespec = log.st_mtimespec }
-                }
-                add(path, .antigravityDatabase, info)
+                if path.hasSuffix(".db") { addDatabase(path, .antigravityDatabase, info) }
             }
+        }
+        // Release channels have a file each. Their folder also holds copies of whole projects.
+        let openCode = home + "/.local/share/opencode"
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: openCode)) ?? []
+        where name.hasPrefix("opencode") && name.hasSuffix(".db") {
+            var info = stat()
+            if stat(openCode + "/" + name, &info) == 0 { addDatabase(openCode + "/" + name, .openCodeDatabase, info) }
+        }
+        Self.walk(home + "/.copilot/session-state") { path, info in
+            if path.hasSuffix("/events.jsonl") { add(path, .copilotLines, info) }
+        }
+        Self.walk(home + "/.gemini/tmp") { path, info in
+            guard path.contains("/chats/") else { return }
+            if path.hasSuffix(".jsonl") { add(path, .geminiLines, info) }
+            if path.hasSuffix(".json") { add(path, .geminiDocument, info) }
+        }
+        Self.walk(home + "/.pi/agent/sessions") { path, info in
+            if path.hasSuffix(".jsonl") { add(path, .piLines, info) }
         }
         return files.sorted { $0.modified > $1.modified }
     }
