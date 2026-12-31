@@ -21,17 +21,20 @@ struct StatusPopoverView: View {
     @Bindable var selection: PopoverSelection
     @State private var showingAddForm = false
     @State private var refreshAngle: Double = 0
+    @Namespace private var underline
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             tabBar
-            switch selection.tab {
-            case .agents: AgentListView(monitor: agentMonitor)
-            case .usage: UsageListView(monitor: usageMonitor, range: selection.range)
-            case .servers: ServerListView(monitor: serverMonitor)
-            case .status: serviceContent
+            Switcher(selection: $selection.tab) { tab in
+                switch tab {
+                case .agents: AgentListView(monitor: agentMonitor)
+                case .usage: UsageListView(monitor: usageMonitor, range: selection.range)
+                case .servers: ServerListView(monitor: serverMonitor)
+                case .status: serviceContent
+                }
             }
             footer
         }
@@ -104,12 +107,12 @@ struct StatusPopoverView: View {
     // MARK: - Tab Bar
 
     private var tabBar: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 0) {
             ForEach(PopoverTab.allCases, id: \.self) { tab in
                 TabButton(
                     title: tab.rawValue, badge: tab == .agents ? agentMonitor.waitingCount : 0,
-                    isActive: selection.tab == tab
-                ) { selection.tab = tab }
+                    isActive: selection.tab == tab, underline: underline
+                ) { withAnimation(Timing.resize) { selection.tab = tab } }
             }
         }
         .padding(.horizontal, Spacing.rowH)
@@ -134,53 +137,55 @@ struct StatusPopoverView: View {
     // MARK: - Footer (adapts per tab)
 
     private var footer: some View {
-        ZStack {
-            switch selection.tab {
-            case .status:
-                // Add Service button
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("Add Service")
-                        .font(.action)
-                    Spacer()
-                }
-                .foregroundStyle(.secondary)
-                .opacity(showingAddForm ? 0 : 1)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(Timing.stateChange) {
-                        showingAddForm = true
+        Switcher(selection: $selection.tab) { tab in
+            ZStack {
+                switch tab {
+                case .status:
+                    // Add Service button
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Add Service")
+                            .font(.action)
+                        Spacer()
                     }
-                }
-
-                // Add form
-                AddServiceView(monitor: monitor, isShowing: $showingAddForm)
-                    .opacity(showingAddForm ? 1 : 0)
-                    .allowsHitTesting(showingAddForm)
-
-            case .servers:
-                Text(serverCountText)
-                    .font(.rowDetail)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(showingAddForm ? 0 : 1)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(Timing.stateChange) {
+                            showingAddForm = true
+                        }
+                    }
 
-            case .usage:
-                usageFooter
+                    // Add form
+                    AddServiceView(monitor: monitor, isShowing: $showingAddForm)
+                        .opacity(showingAddForm ? 1 : 0)
+                        .allowsHitTesting(showingAddForm)
 
-            case .agents:
-                Toggle(isOn: Bindable(agentMonitor).alertsEnabled) {
-                    Text("Alert me when an agent needs me")
+                case .servers:
+                    Text(serverCountText)
                         .font(.rowDetail)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                case .usage:
+                    usageFooter
+
+                case .agents:
+                    Toggle(isOn: Bindable(agentMonitor).alertsEnabled) {
+                        Text("Alert me when an agent needs me")
+                            .font(.rowDetail)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(.accentBlue(colorScheme))
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(.accentBlue(colorScheme))
             }
+            .frame(height: 32)
         }
-        .frame(height: 32)
         .padding(.horizontal, Spacing.rowH)
         .padding(.top, 8)
         .padding(.bottom, 12)
@@ -249,20 +254,18 @@ private struct TabButton: View {
     let title: String
     let badge: Int
     let isActive: Bool
+    /// Shared by all tabs, so the line slides from one to the next.
+    let underline: Namespace.ID
     let action: () -> Void
     @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                // As wide as when active, so choosing a tab moves none of the others.
-                Text(title).font(.tab(isActive: true)).hidden()
-                    .overlay {
-                        Text(title)
-                            .font(.tab(isActive: isActive))
-                            .foregroundStyle(isActive || isHovering ? .primary : .secondary)
-                            .fixedSize()
-                    }
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.tab(isActive: isActive))
+                    .foregroundStyle(isActive || isHovering ? .primary : .secondary)
+                    .fixedSize()
                 if badge > 0 {
                     Text("\(badge)")
                         .font(.system(size: 11, weight: .bold))
@@ -273,13 +276,17 @@ private struct TabButton: View {
                         .accessibilityLabel("\(badge) waiting")
                 }
             }
-            .frame(height: 28)
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
             .overlay(alignment: .bottom) {
-                if isActive { Capsule().fill(.primary).frame(height: 2) }
+                if isActive {
+                    Rectangle()
+                        .fill(.primary.opacity(0.5))
+                        .frame(height: 1)
+                        .matchedGeometryEffect(id: "underline", in: underline)
+                }
             }
-            .padding(.horizontal, 10) // the gaps between tabs belong to them
             .contentShape(Rectangle())
-            .padding(.horizontal, -10)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }

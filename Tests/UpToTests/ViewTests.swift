@@ -54,3 +54,53 @@ final class PopoverPanelTests: XCTestCase {
         XCTAssertNil(panel)
     }
 }
+
+final class MotionTests: XCTestCase {
+    @Observable final class Model { var isOpen = false; var selection = 0 }
+
+    private struct Page: View {
+        @Bindable var model: Model
+        var body: some View {
+            VStack(spacing: 0) {
+                Color.red.frame(height: 50)
+                Reveal(isOpen: model.isOpen) { Color.blue.frame(height: 200) }
+                Switcher(selection: $model.selection) { Color.green.frame(height: $0 == 0 ? 100 : 240) }
+            }
+            .frame(width: 200)
+        }
+    }
+
+    /// The popover's height at every frame after a change.
+    @MainActor
+    private func heights(_ panel: PopoverPanel, after change: () -> Void) -> [CGFloat] {
+        var heights = [panel.popoverHeight]
+        change()
+        let end = Date().addingTimeInterval(1)
+        while Date() < end {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            if panel.popoverHeight != heights.last { heights.append(panel.popoverHeight) }
+        }
+        return heights
+    }
+
+    @MainActor
+    func testThePopoverMovesInSmallStepsAndNeverBack() throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let model = Model()
+        let panel = PopoverPanel(content: Page(model: model), below: NSRect(x: 500, y: 900, width: 24, height: 24), on: nil)
+        panel.alphaValue = 0.01
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        XCTAssertEqual(panel.popoverHeight, 150)
+
+        let opening = heights(panel) { withAnimation(Timing.resize) { model.isOpen = true } }
+        let switching = heights(panel) { model.selection = 1 }
+        let closing = heights(panel) { withAnimation(Timing.resize) { model.isOpen = false } }
+        let back = heights(panel) { model.selection = 0 }
+        XCTAssertEqual([opening, switching, closing, back].map(\.last), [350, 490, 290, 150])
+        for (steps, isGrowing) in [(opening, true), (switching, true), (closing, false), (back, false)] {
+            XCTAssertGreaterThan(steps.count, 4)
+            XCTAssertEqual(steps, isGrowing ? steps.sorted() : steps.sorted(by: >))
+        }
+    }
+}

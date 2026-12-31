@@ -18,7 +18,7 @@ struct AgentListView: View {
                     ForEach(monitor.active) { row($0, now: timeline.date) }
                     if !monitor.idle.isEmpty {
                         IdleHeader(count: monitor.idle.count, isExpanded: $showsIdle)
-                        if showsIdle { ForEach(monitor.idle) { row($0, now: timeline.date) } }
+                        Reveal(isOpen: showsIdle) { ForEach(monitor.idle) { row($0, now: timeline.date) } }
                     }
                 }
             }
@@ -37,7 +37,7 @@ private struct IdleHeader: View {
 
     var body: some View {
         Button {
-            isExpanded.toggle()
+            withAnimation(Timing.resize) { isExpanded.toggle() }
         } label: {
             HStack(spacing: Spacing.gap) {
                 Circle().fill(.tertiary).frame(width: 6, height: 6).frame(width: Spacing.logo)

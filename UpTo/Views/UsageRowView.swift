@@ -19,7 +19,7 @@ struct UsageRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                isExpanded.toggle()
+                withAnimation(Timing.resize) { isExpanded.toggle() }
             } label: {
                 summary
             }
@@ -27,7 +27,7 @@ struct UsageRowView: View {
             .rowHighlight(isHovering)
             .onHover { isHovering = $0 }
 
-            if isExpanded {
+            Reveal(isOpen: isExpanded) {
                 VStack(alignment: .leading, spacing: 18) {
                     if !usage.limits.isEmpty {
                         VStack(spacing: 12) { ForEach(usage.limits, id: \.minutes) { LimitView(limit: $0) } }
@@ -58,11 +58,12 @@ struct UsageRowView: View {
             Spacer()
 
             // Only the limit closest to its end, and only when that is near.
-            if !isExpanded, let limit = usage.limits.filter(\.isNearlyUsedUp).max(by: { $0.used < $1.used }) {
+            if let limit = usage.limits.filter(\.isNearlyUsedUp).max(by: { $0.used < $1.used }) {
                 Text(limit.used, format: .percent.precision(.fractionLength(0)))
                     .font(.data)
                     .foregroundStyle(Color.attention(colorScheme))
                     .help("\(limit.name), \(limit.resetDescription)")
+                    .opacity(isExpanded ? 0 : 1)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {

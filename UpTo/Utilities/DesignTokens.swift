@@ -84,9 +84,13 @@ enum Radius {
 
 // MARK: - Animation
 
-/// Nothing that changes the popover's height is animated: the window would have to chase it.
 enum Timing {
     static let hover: Animation = .easeOut(duration: 0.15)
+    /// For everything that changes the popover's height, always through `Reveal` or `Switcher`.
+    /// Animated any other way, the window jumps to its new height while its content still moves.
+    @MainActor static var resize: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.3)
+    }
     static let stateChange: Animation = .easeOut(duration: 0.2)
     static let refreshSpin: Animation = .linear(duration: 0.5)
 }
@@ -97,17 +101,17 @@ enum Timing {
 /// where rows disappear under it.
 struct RowList<Rows: View>: View {
     @ViewBuilder let rows: Rows
-    @State private var height: CGFloat = 0
+    @State private var overflows = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) { rows }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onGeometryChange(for: Bool.self) { $0.size.height > Spacing.contentMaxHeight } action: { overflows = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Spacing.contentMaxHeight)
         .overlay(alignment: .bottom) {
-            if height > Spacing.contentMaxHeight { Rectangle().fill(.primary.opacity(0.1)).frame(height: 1) }
+            if overflows { Rectangle().fill(.primary.opacity(0.1)).frame(height: 1) }
         }
     }
 }
@@ -141,7 +145,6 @@ struct Chevron: View {
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
             .rotationEffect(.degrees(isOpen ? 90 : 0))
-            .animation(Timing.hover, value: isOpen)
             .frame(width: 10)
     }
 }
