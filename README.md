@@ -28,7 +28,13 @@
 
 ## Install
 
-Download the latest `.dmg` from [Releases](https://github.com/neethanwu/upto/releases), open it, and drag **UpTo.app** to Applications.
+```bash
+curl -fsSL https://raw.githubusercontent.com/neethanwu/upto/main/install.sh | bash
+```
+
+Run the same command again to update. [The script](install.sh) checks that the app is signed by its developer before it replaces anything.
+
+Or download the latest `.dmg` from [Releases](https://github.com/neethanwu/upto/releases), open it, and drag **UpTo.app** to Applications. Needs macOS 14 or later and Apple silicon.
 
 > upto runs as a menu bar app — look for the triangle icon in your menu bar after launching.
 
